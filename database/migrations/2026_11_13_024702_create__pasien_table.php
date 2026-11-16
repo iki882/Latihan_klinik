@@ -6,22 +6,27 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Run the migrations.
-     */
     public function up(): void
     {
-        Schema::create('_pasien', function (Blueprint $table) {
+        Schema::dropIfExists('_pasien');
+        Schema::dropIfExists('pasiens');
+
+        Schema::create('pasiens', function (Blueprint $table) {
             $table->id();
+            $table->string('no_rm')->unique();
+            $table->string('nik', 16)->unique();
+            $table->string('nama');
+            $table->date('tanggal_lahir')->nullable();
+            $table->enum('jenis_kelamin', ['L', 'P']);
+            $table->text('alamat')->nullable();
+            $table->string('telepon', 15)->nullable();
+            $table->enum('jenis_pasien', ['Umum', 'BPJS'])->default('Umum');
             $table->timestamps();
         });
     }
 
-    /**
-     * Reverse the migrations.
-     */
     public function down(): void
     {
-        Schema::dropIfExists('_pasien');
+        Schema::dropIfExists('pasiens');
     }
 };

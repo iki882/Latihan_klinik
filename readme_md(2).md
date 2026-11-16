@@ -425,7 +425,7 @@ klinik-app/
 │
 ├── routes/
 │   └── web.php                              # Seluruh Routing Aplikasi Web & Portal Pasien
-│
+
 ├── docs/
 │   ├── konsep_sistem_klinik_lengkap.md      # Spesifikasi Teknis & Schema DDL Database
 │   └── uml_diagrams_specifications.md       # Diagram UML (Use Case, Class, Activity, Scenario)

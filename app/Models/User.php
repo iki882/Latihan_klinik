@@ -15,6 +15,7 @@ class User extends Authenticatable
     protected $primaryKey = 'id_user';
 
     protected $fillable = [
+        'nip',
         'username',
         'password',
         'nama_lengkap',

@@ -11,17 +11,26 @@ class DatabaseSeederTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_it_seeds_one_admin_user_and_can_be_run_again(): void
+    public function test_it_seeds_all_staff_accounts_and_can_be_run_again(): void
     {
         $this->seed();
         $this->seed();
 
-        $admin = User::where('username', 'admin')->firstOrFail();
+        $accounts = [
+            'admin' => ['admin', 'AdminKlinik2026!'],
+            'staf' => ['staf', 'StafKlinik2026!'],
+            'petugas' => ['petugas', 'PetugasKlinik2026!'],
+            'dokter' => ['dokter', 'DokterKlinik2026!'],
+        ];
 
-        $this->assertSame(1, User::count());
-        $this->assertSame('Administrator klinik', $admin->nama_lengkap);
-        $this->assertSame('admin', $admin->role);
-        $this->assertTrue($admin->is_active);
-        $this->assertTrue(Hash::check('password123', $admin->password));
+        $this->assertSame(4, User::count());
+
+        foreach ($accounts as $username => [$role, $password]) {
+            $user = User::where('username', $username)->firstOrFail();
+
+            $this->assertSame($role, $user->role);
+            $this->assertTrue($user->is_active);
+            $this->assertTrue(Hash::check($password, $user->password));
+        }
     }
 }
