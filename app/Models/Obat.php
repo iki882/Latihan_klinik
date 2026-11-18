@@ -10,15 +10,9 @@ class Obat extends Model
     use HasFactory;
 
     protected $table = 'obats';
-    protected $primaryKey = 'id_obat';
+    protected $primaryKey = 'id';
 
-    protected $fillable = [
-        'kode_obat',
-        'nama_obat',
-        'satuan',
-        'harga_jual',
-        'stok_min',
-    ];
+    protected $guarded = [];
 
     // Relasi: 1 Obat memiliki banyak stok batch (FEFO)
     public function stockBatches()
@@ -30,5 +24,10 @@ class Obat extends Model
     public function resepDetails()
     {
         return $this->hasMany(ResepDetail::class, 'id_obat', 'id_obat');
+    }
+
+    public function getIdObatAttribute()
+    {
+        return $this->attributes['id'] ?? null;
     }
 }
