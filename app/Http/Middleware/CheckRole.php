@@ -4,24 +4,33 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 class CheckRole
 {
-    public function handle(Request $request, Closure $next, string $role): Response
+    public function handle(Request $request, Closure $next, string ...$roles): Response
     {
-        // TAMBAHKAN BARIS INI UNTUK MENGECEK DATA
-        ([
-            'user_login' => $request->user(),
-            'role_di_database' => $request->user()->role ?? null,
-            'role_yang_diminta_route' => $role,
-            'apakah_sama' => ($request->user()->role ?? null) === $role,
-        ]);
-
-        if ($request->user() && $request->user()->role === $role) {
-            return $next($request);
+        if (!Auth::check()) {
+            return redirect()->route('login');
         }
 
-        abort(403, 'Unauthorized.');
+        $userRole = strtolower(trim((string) Auth::user()->role));
+        $allowedRoles = array_map(fn($r) => strtolower(trim($r)), $roles);
+
+        if (!in_array($userRole, $allowedRoles, true)) {
+            $homeRoute = match ($userRole) {
+                'admin'   => 'admin.staf',
+                'dokter'  => 'dokter.antrian_poli',
+                'petugas', 'staf' => 'petugas.dashboard',
+                'pasien'  => 'pasien.pendaftaran',
+                default   => 'login',
+            };
+
+            return redirect()->route($homeRoute)
+                ->with('error', "Akses dialihkan: peran Anda ({$userRole}) tidak memiliki izin membuka halaman tersebut.");
+        }
+
+        return $next($request);
     }
 }
