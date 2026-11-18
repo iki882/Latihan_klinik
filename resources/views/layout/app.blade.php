@@ -26,8 +26,8 @@
                        class="block {{ request('tab') === 'pasien' ? 'bg-[#0ea5e9] text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }} text-sm font-medium px-4 py-2.5 rounded-lg transition">
                         Riwayat Pasien
                     </a>
-                    <a href="{{ route('dokter.antrian_poli', ['tab' => 'obat']) }}" 
-                       class="block {{ request('tab') === 'obat' ? 'bg-[#0ea5e9] text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }} text-sm font-medium px-4 py-2.5 rounded-lg transition">
+                    <a href="{{ route('dokter.obat.index') }}" 
+                       class="block {{ request()->routeIs('dokter.obat.*') ? 'bg-[#0ea5e9] text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }} text-sm font-medium px-4 py-2.5 rounded-lg transition">
                         Stok Batch Obat
                     </a>
                     <a href="{{ route('dokter.laporan') }}" 

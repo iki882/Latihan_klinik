@@ -2,10 +2,14 @@
 
 use App\Http\Controllers\AntrianController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ObatController;
 use App\Http\Controllers\PasienController;
+use App\Models\Antrian;
+use App\Models\Obat;
 use App\Models\Pasien;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
@@ -15,16 +19,23 @@ Route::get('/', function () {
     return redirect()->route('login');
 });
 
-Route::get('/login', [AuthController::class, 'showLoginForm'])->name('login');
+Route::get('/login', function () {
+    if (Auth::check()) {
+        Auth::logout();
+        request()->session()->invalidate();
+        request()->session()->regenerateToken();
+    }
+    return app(AuthController::class)->showLoginForm();
+})->name('login');
 Route::post('/login', [AuthController::class, 'login']);
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
 Route::middleware('auth')->get('/dashboard', function () {
-    return match (Auth::user()->role) {
+    return match (strtolower(trim((string) Auth::user()->role))) {
         'admin'   => redirect()->route('admin.staf'),
         'dokter'  => redirect()->route('dokter.antrian_poli'),
         'petugas' => redirect()->route('petugas.dashboard'),
-        'staf'    => redirect()->route('staf.dashboard'),
+        'staf'    => redirect()->route('petugas.dashboard'),
         'pasien'  => redirect()->route('pasien.pendaftaran'),
         default   => abort(403, 'Role tidak dikenali.'),
     };
@@ -131,28 +142,31 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
 // ==========================================
 Route::middleware(['auth', 'role:dokter'])->prefix('dokter')->name('dokter.')->group(function () {
     Route::get('/antrian-poli', function () {
+        if (request('tab') === 'obat') {
+            return redirect()->route('dokter.obat.index');
+        }
         $poliDokter = Auth::user()->poli ?? 'Umum';
         $pasien  = Schema::hasTable('pasiens') ? Pasien::latest()->get() : collect();
 
         $antrian = collect();
-        if (class_exists(\App\Models\Antrian::class) && Schema::hasTable('antrians')) {
-            $query = \App\Models\Antrian::whereDate('created_at', today());
+        if (class_exists(Antrian::class) && Schema::hasTable('antrians')) {
+            $query = Antrian::whereDate('created_at', today());
             if (Schema::hasColumn('antrians', 'poli')) {
                 $query->where('poli', 'like', "%{$poliDokter}%");
             }
             $antrian = $query->orderBy('id')->get();
         }
 
-        $obat = class_exists(\App\Models\Obat::class) && Schema::hasTable('obats')
-            ? \App\Models\Obat::latest()->get()
+        $obat = (class_exists(Obat::class) && Schema::hasTable('obats'))
+            ? Obat::latest()->get()
             : collect();
 
         return view('dokter.antrian_poli', compact('pasien', 'antrian', 'obat'));
     })->name('antrian_poli');
 
     Route::patch('/antrian/{id}/mulai-periksa', function ($id) {
-        if (class_exists(\App\Models\Antrian::class)) {
-            $antrian = \App\Models\Antrian::findOrFail($id);
+        if (class_exists(Antrian::class)) {
+            $antrian = Antrian::findOrFail($id);
             if (strtolower($antrian->status) === 'menunggu') {
                 $antrian->update(['status' => 'Diperiksa']);
                 return back()->with('success', 'Pasien dipanggil. Status berubah menjadi Diperiksa.');
@@ -163,21 +177,24 @@ Route::middleware(['auth', 'role:dokter'])->prefix('dokter')->name('dokter.')->g
     })->name('antrian.mulai_periksa');
 
     Route::get('/rekam-medis/{id?}', function ($id = null) {
-        $antrian = (class_exists(\App\Models\Antrian::class) && $id) ? \App\Models\Antrian::find($id) : null;
-        $daftarObat = (class_exists(\App\Models\Obat::class) && Schema::hasTable('obats'))
-            ? \App\Models\Obat::orderBy('nama_obat')->get()
+        $antrian = (class_exists(Antrian::class) && $id) ? Antrian::find($id) : null;
+        $daftarObat = (class_exists(Obat::class) && Schema::hasTable('obats') && Schema::hasColumn('obats', 'nama_obat'))
+            ? Obat::orderBy('nama_obat')->get()
             : collect();
 
         return view('dokter.rekam_medis', compact('id', 'antrian', 'daftarObat'));
     })->name('rekam_medis');
 
-    Route::post('/rekam-medis/{id}', function (Request $request, $id) {
+    Route::post('/rekam-medis/{id?}', function (Request $request, $id = null) {
+        if (!$id || (int) $id === 0) {
+            return back()->with('error', 'Silakan pilih pasien dari menu Antrian Poli terlebih dahulu sebelum menyimpan pemeriksaan.');
+        }
         $request->validate([
             'diagnosis' => 'required|string',
         ]);
 
-        if (class_exists(\App\Models\Antrian::class)) {
-            $antrian = \App\Models\Antrian::findOrFail($id);
+        if (class_exists(Antrian::class)) {
+            $antrian = Antrian::findOrFail($id);
 
             if (strtolower($antrian->status) !== 'diperiksa') {
                 return back()->with('error', 'Status antrian harus Diperiksa sebelum dikirim ke Menunggu Obat.');
@@ -197,7 +214,46 @@ Route::middleware(['auth', 'role:dokter'])->prefix('dokter')->name('dokter.')->g
     })->name('rekam_medis.store');
 
     Route::get('/riwayat-pasien/{id?}', function ($id = null) {
-        return view('dokter.riwayat_pasien', compact('id'));
+        $pasiens = \Illuminate\Support\Facades\Schema::hasTable('pasiens')
+            ? \App\Models\Pasien::orderBy('nama')->get()
+            : collect();
+
+        $pasien = null;
+        if ($id && \Illuminate\Support\Facades\Schema::hasTable('pasiens')) {
+            $pasien = \App\Models\Pasien::find($id);
+            if (!$pasien && \Illuminate\Support\Facades\Schema::hasTable('antrians')) {
+                $antrian = \Illuminate\Support\Facades\DB::table('antrians')->where('id', $id)->first();
+                if ($antrian && isset($antrian->pasien_id)) {
+                    $pasien = \App\Models\Pasien::find($antrian->pasien_id);
+                }
+            }
+        }
+
+        if (!$pasien && $pasiens->isNotEmpty() && !$id) {
+            $pasien = $pasiens->first();
+        }
+
+        $riwayats = collect();
+        if ($pasien && \Illuminate\Support\Facades\Schema::hasTable('rekam_medis')) {
+            $riwayats = \Illuminate\Support\Facades\DB::table('rekam_medis')
+                ->where('pasien_id', $pasien->id)
+                ->orderByDesc('created_at')
+                ->get()
+                ->map(function ($rm) {
+                    $reseps = collect();
+                    if (\Illuminate\Support\Facades\Schema::hasTable('reseps') && \Illuminate\Support\Facades\Schema::hasTable('obats')) {
+                        $reseps = \Illuminate\Support\Facades\DB::table('reseps')
+                            ->leftJoin('obats', 'reseps.obat_id', '=', 'obats.id')
+                            ->where('reseps.rekam_medis_id', $rm->id)
+                            ->select('reseps.*', 'obats.nama_obat', 'obats.satuan')
+                            ->get();
+                    }
+                    $rm->daftar_obat = $reseps;
+                    return $rm;
+                });
+        }
+
+        return view('dokter.riwayat_pasien', compact('pasiens', 'pasien', 'riwayats'));
     })->name('riwayat_pasien');
 
     Route::get('/laporan', function (Request $request) {
@@ -209,8 +265,8 @@ Route::middleware(['auth', 'role:dokter'])->prefix('dokter')->name('dokter.')->g
         $kunjunganGigi = 0;
         $totalPendapatan = 0;
 
-        if (class_exists(\App\Models\Antrian::class) && Schema::hasTable('antrians')) {
-            $kunjunganPeriode = \App\Models\Antrian::whereBetween('created_at', [$startDate . ' 00:00:00', $endDate . ' 23:59:59'])->get();
+        if (class_exists(Antrian::class) && Schema::hasTable('antrians')) {
+            $kunjunganPeriode = Antrian::whereBetween('created_at', [$startDate . ' 00:00:00', $endDate . ' 23:59:59'])->get();
             $kunjunganUmum = $kunjunganPeriode->filter(fn($item) => str_contains(strtolower($item->poli ?? ''), 'umum'))->count();
             $kunjunganGigi = $kunjunganPeriode->filter(fn($item) => str_contains(strtolower($item->poli ?? ''), 'gigi'))->count();
 
@@ -220,55 +276,120 @@ Route::middleware(['auth', 'role:dokter'])->prefix('dokter')->name('dokter.')->g
             });
         }
 
-        $daftarObat = (class_exists(\App\Models\Obat::class) && Schema::hasTable('obats'))
-            ? \App\Models\Obat::orderBy('nama_obat')->get()
+        $daftarObat = (class_exists(Obat::class) && Schema::hasTable('obats') && Schema::hasColumn('obats', 'nama_obat'))
+            ? Obat::orderBy('nama_obat')->get()
             : collect();
-        $totalStokObat = $daftarObat->sum('stok');
+        $totalStokObat = Schema::hasColumn('obats', 'stok') ? $daftarObat->sum('stok') : 0;
 
         return view('dokter.laporan', compact(
             'startDate', 'endDate', 'kunjunganUmum', 'kunjunganGigi',
             'totalStokObat', 'totalPendapatan', 'transaksiSelesai', 'daftarObat'
         ));
     })->name('laporan');
+
+    Route::get('/obat', [ObatController::class, 'index'])->name('obat.index');
+    Route::post('/obat/import-csv', [PasienController::class, 'importCsv'])->name('obat.importCsv');
+    Route::post('/obat/import-csv', [PasienController::class, 'importCsv'])->name('obat.importCsv');
+    Route::post('/obat', [ObatController::class, 'storeObat'])->name('obat.store');
+    Route::put('/obat/{id}', [ObatController::class, 'update'])->name('obat.update');
+    Route::patch('/obat/{id}/harga', [ObatController::class, 'updateHarga'])->name('obat.updateHarga');
+    Route::post('/obat/batch', [ObatController::class, 'storeBatch'])->name('obat.storeBatch');
+    Route::delete('/obat/{id}', [ObatController::class, 'destroy'])->name('obat.destroy');
+
 });
 
 // ==========================================
-// RUTE KHUSUS PETUGAS & STAF
+// RUTE KHUSUS PETUGAS & STAF (BEBAS ERROR KOLOM OBAT / RELASI)
 // ==========================================
-Route::middleware(['auth', 'role:petugas'])->prefix('petugas')->name('petugas.')->group(function () {
+Route::middleware(['auth', 'role:petugas,staf'])->prefix('petugas')->name('petugas.')->group(function () {
     Route::get('/dashboard', function () {
-        return view('petugas.dashboard');
+        $pasiens = Schema::hasTable('pasiens') ? Pasien::orderBy('nama')->get() : collect();
+
+        $antrians = collect();
+        if (class_exists(Antrian::class) && Schema::hasTable('antrians')) {
+            $queryAntrian = Antrian::whereDate('created_at', today())->orderByDesc('id');
+            if (method_exists(Antrian::class, 'pasien')) {
+                $queryAntrian->with('pasien');
+            }
+            $antrians = $queryAntrian->get();
+        }
+
+        // PERBAIKAN: Cek keberadaan kolom nama_obat dulu agar tidak error SQL 1054 saat tabel obats belum lengkap
+        $obats = (class_exists(Obat::class) && Schema::hasTable('obats') && Schema::hasColumn('obats', 'nama_obat'))
+            ? Obat::orderBy('nama_obat')->get()
+            : collect();
+
+        return view('petugas.dashboard', compact('pasiens', 'antrians', 'obats'));
     })->name('dashboard');
 
+    // Data Pasien, Form Pendaftaran, & Impor CSV
     Route::get('/pasien', [PasienController::class, 'index'])->name('pasien.index');
+    Route::get('/pasien/pendaftaran', [PasienController::class, 'create'])->name('pasien.create');
     Route::post('/pasien', [PasienController::class, 'store'])->name('pasien.store');
+    Route::post('/pasien/import-csv', [PasienController::class, 'importCsv'])->name('pasien.importCsv');
     Route::put('/pasien/{id}', [PasienController::class, 'update'])->name('pasien.update');
+    Route::patch('/pasien/{id}/reset-password', [PasienController::class, 'resetPassword'])->name('pasien.resetPassword');
     Route::delete('/pasien/{id}', [PasienController::class, 'destroy'])->name('pasien.destroy');
 
+    // Antrian Poli & Penyerahan Obat FEFO
     Route::get('/antrian', [AntrianController::class, 'index'])->name('antrian.index');
     Route::post('/antrian', [AntrianController::class, 'store'])->name('antrian.store');
     Route::put('/antrian/{id}/status', [AntrianController::class, 'update'])->name('antrian.updateStatus');
+    Route::patch('/antrian/{id}/batalkan', [AntrianController::class, 'batalkan'])->name('antrian.batalkan');
+    Route::post('/antrian/{id}/serahkan-obat', [AntrianController::class, 'serahkanObat'])->name('antrian.serahkanObat');
+    Route::get('/antrian/{id}/struk', [AntrianController::class, 'struk'])->name('antrian.struk');
+
+    // Manajemen Master Obat, Harga Jual, & Stok Masuk Batch FEFO
+    Route::get('/obat', [ObatController::class, 'index'])->name('obat.index');
+    Route::post('/obat/import-csv', [PasienController::class, 'importCsv'])->name('obat.importCsv');
+    Route::post('/obat/import-csv', [PasienController::class, 'importCsv'])->name('obat.importCsv');
+    Route::post('/obat', [ObatController::class, 'storeObat'])->name('obat.store');
+    Route::patch('/obat/{id}/harga', [ObatController::class, 'updateHarga'])->name('obat.updateHarga');
+    Route::post('/obat/batch', [ObatController::class, 'storeBatch'])->name('obat.storeBatch');
+    Route::delete('/obat/{id}', [ObatController::class, 'destroy'])->name('obat.destroy');
 
     Route::get('/ganti-password', function () {
         return view('petugas.ganti_password');
     })->name('ganti_password');
 
     Route::get('/riwayat-kunjungan', function () {
-        return view('petugas.riwayat_kunjungan');
+        $riwayat = collect();
+        if (class_exists(Antrian::class) && Schema::hasTable('antrians')) {
+            $q = Antrian::latest();
+            if (method_exists(Antrian::class, 'pasien')) {
+                $q->with('pasien');
+            }
+            $riwayat = $q->get();
+        }
+        return view('petugas.riwayat_kunjungan', compact('riwayat'));
     })->name('riwayat_kunjungan');
 });
 
 Route::middleware(['auth', 'role:staf'])->prefix('staf')->name('staf.')->group(function () {
     Route::get('/dashboard', function () {
-        return view('petugas.dashboard');
+        return redirect()->route('petugas.dashboard');
     })->name('dashboard');
 });
 
 // ==========================================
-// RUTE PASIEN
+// RUTE PASIEN (Terbuka untuk role pasien, petugas, & staf)
 // ==========================================
-Route::middleware(['auth', 'role:pasien'])->prefix('pasien')->name('pasien.')->group(function () {
-    Route::get('/pendaftaran', function () {
-        return view('pasien.pendaftaran');
-    })->name('pendaftaran');
+Route::middleware(['auth', 'role:pasien,petugas,staf'])->prefix('pasien')->name('pasien.')->group(function () {
+    Route::get('/pendaftaran', [PasienController::class, 'create'])->name('pendaftaran');
+    Route::post('/pendaftaran', [PasienController::class, 'store'])->name('pendaftaran.store');
 });
+
+// ==========================================
+// RUTE AKTIVASI AKUN & DATA DEMO (TANPA TERMINAL)
+// ==========================================
+Route::get('/aktifkan-akun', function () {
+    Artisan::call('db:seed', ['--force' => true]);
+    return redirect()->route('login')->with('success', 'Akun petugas, dokter, dan admin berhasil diaktifkan! Silakan login.');
+});
+// Endpoint API Obat Acuan (Tanpa Prefix /api)
+Route::get('/klinik/obat-acuan', [\App\Http\Controllers\Api\ObatAcuanController::class, 'index'])->name('klinik.obat_acuan');
+
+
+Route::middleware(['auth', 'role:petugas,staf,admin'])
+    ->post('/petugas/import-csv', [\App\Http\Controllers\PasienController::class, 'importCsv'])
+    ->name('petugas.import_csv');

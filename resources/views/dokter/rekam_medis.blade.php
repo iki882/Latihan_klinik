@@ -24,7 +24,7 @@
         </div>
     @endif
 
-    <form action="{{ route('dokter.rekam_medis.store', $antrian->id ?? $id) }}" method="POST"
+    <form action="{{ route('dokter.rekam_medis.store', ($id ?? $antrian?->id ?? 0)) }}" method="POST"
           class="bg-white rounded-xl border border-slate-200/80 shadow-xs p-6 space-y-5">
         @csrf
 
@@ -108,5 +108,82 @@
             btn.closest('.baris-resep').remove();
         }
     }
+</script>
+
+<!-- Panel Referensi Obat Acuan (Tersambung ke GET /api/klinik/obat-acuan) -->
+<div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-8">
+    <div class="bg-sky-50/70 border border-sky-200 rounded-2xl p-5 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+            <div>
+                <h3 class="text-sm font-bold text-gray-900">Katalog Obat Acuan Klinik (Live API)</h3>
+                <p class="text-xs text-gray-600">Data diambil langsung dari endpoint <code class="bg-white px-1.5 py-0.5 rounded border text-sky-700">GET /api/klinik/obat-acuan</code></p>
+            </div>
+            <span id="status_api_obat" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 w-fit">Memuat API...</span>
+        </div>
+
+        <input type="text" id="filter_api_obat" placeholder="Ketik nama obat, kode, atau kategori untuk mencari via API..."
+               class="w-full bg-white border border-sky-200 rounded-xl px-3.5 py-2 text-sm mb-3 focus:ring-2 focus:ring-sky-500">
+
+        <div class="overflow-x-auto bg-white rounded-xl border border-gray-200 max-h-60">
+            <table class="min-w-full divide-y divide-gray-200 text-xs">
+                <thead class="bg-gray-50 sticky top-0">
+                    <tr>
+                        <th class="px-3 py-2 text-left font-bold text-gray-600">NAMA OBAT</th>
+                        <th class="px-3 py-2 text-left font-bold text-gray-600">KATEGORI</th>
+                        <th class="px-3 py-2 text-left font-bold text-gray-600">SATUAN</th>
+                        <th class="px-3 py-2 text-left font-bold text-gray-600">HARGA</th>
+                        <th class="px-3 py-2 text-left font-bold text-gray-600">STOK</th>
+                    </tr>
+                </thead>
+                <tbody id="tabel_api_obat" class="divide-y divide-gray-100">
+                    <tr><td colspan="5" class="px-3 py-4 text-center text-gray-400">Menghubungkan ke server API...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const inputFilter = document.getElementById('filter_api_obat');
+    const tbody = document.getElementById('tabel_api_obat');
+    const badge = document.getElementById('status_api_obat');
+
+    async function loadObatAcuan(q = '') {
+        try {
+            const response = await fetch(`/api/klinik/obat-acuan?q=${encodeURIComponent(q)}`, {
+                headers: { 'Accept': 'application/json' }
+            });
+            const result = await response.json();
+
+            if (result.success) {
+                badge.textContent = `Terhubung (${result.data.length} obat)`;
+                badge.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 w-fit';
+
+                if (!result.data.length) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="px-3 py-4 text-center text-gray-400">Tidak ada data obat ditemukan.</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = result.data.map(item => `
+                    <tr class="hover:bg-sky-50/50">
+                        <td class="px-3 py-2 font-semibold text-gray-900">${item.nama_obat ?? '-'}</td>
+                        <td class="px-3 py-2 text-gray-600">${item.kategori ?? 'Umum'}</td>
+                        <td class="px-3 py-2 text-gray-600">${item.satuan ?? 'Tablet'}</td>
+                        <td class="px-3 py-2 text-gray-800">Rp ${Number(item.harga_jual ?? 0).toLocaleString('id-ID')}</td>
+                        <td class="px-3 py-2 font-bold ${item.stok <= 5 ? 'text-red-600' : 'text-emerald-700'}">${item.stok ?? 0}</td>
+                    </tr>
+                `).join('');
+            }
+        } catch (error) {
+            badge.textContent = 'Gagal terhubung';
+            badge.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-red-100 text-red-800 w-fit';
+            tbody.innerHTML = '<tr><td colspan="5" class="px-3 py-4 text-center text-red-500">Gagal mengambil data dari API.</td></tr>';
+        }
+    }
+
+    loadObatAcuan();
+    inputFilter.addEventListener('input', (e) => loadObatAcuan(e.target.value));
+});
 </script>
 @endsection
