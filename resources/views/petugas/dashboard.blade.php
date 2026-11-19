@@ -99,7 +99,7 @@
     @forelse ($daftarPoli as $poli)
         <option value="{{ $poli->{$colNamaPoli} }}">{{ $poli->{$colNamaPoli} }}</option>
     @empty
-        <option value="Poli Umum">Poli Umum</option>
+        <option value="Poli Umum" selected>Poli Umum</option>
         <option value="Poli Gigi">Poli Gigi</option>
     @endforelse
             </select>

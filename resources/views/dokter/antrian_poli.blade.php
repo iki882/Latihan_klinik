@@ -45,12 +45,13 @@
     <!-- 2. BARIS KONTROL: Pencarian, Filter & Tombol Laporan -->
     <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div class="flex flex-1 flex-wrap items-center gap-3 max-w-3xl">
-            <input type="text" id="searchTableInput" onkeyup="filterActiveTable()"
+            <input type="text" id="searchTableInput" autocomplete="off" oninput="filterActiveTable()" onkeyup="filterActiveTable()"
+                value="{{ request('search') }}"
                 placeholder="{{ $activeTab === 'obat' ? 'Cari nama obat atau nomor batch...' : ($activeTab === 'pasien' ? 'Cari nama pasien, No. RM, atau NIK...' : 'Cari no. antrian (U-001/G-001), nama pasien, atau No. RM...') }}"
                 class="flex-1 min-w-[230px] bg-white border border-slate-200 rounded-lg px-4 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0ea5e9] transition">
 
             @if($activeTab === 'antrian')
-                <select id="filterJenisSelect" onchange="filterActiveTable()"
+                <select id="filterJenisSelect" autocomplete="off" onchange="filterActiveTable()"
                     class="w-40 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-600 focus:outline-none focus:ring-2 focus:ring-[#0ea5e9] transition">
                     <option value="">Semua Jenis</option>
                     <option value="umum">UMUM</option>
@@ -58,7 +59,7 @@
                 </select>
             @endif
 
-            <select id="filterStatusSelect" onchange="filterActiveTable()"
+            <select id="filterStatusSelect" autocomplete="off" onchange="filterActiveTable()"
                 class="w-48 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-600 focus:outline-none focus:ring-2 focus:ring-[#0ea5e9] transition">
                 @if($activeTab === 'obat')
                     <option value="">Semua Kondisi Stok</option>
@@ -73,8 +74,8 @@
                 @else
                     <option value="">Semua Status</option>
                     <option value="menunggu">Menunggu</option>
-                    <option value="diperiksa">Diperiksa</option>
-                    <option value="menunggu obat">Menunggu Obat</option>
+                    <option value="diproses">Diproses</option>
+                    <option value="selesai">Selesai</option>
                 @endif
             </select>
         </div>
@@ -92,7 +93,6 @@
         <div class="overflow-x-auto">
 
             @if($activeTab === 'obat')
-                <!-- TABEL STOK BATCH OBAT (FEFO & PENANDA KEDALUWARSA) -->
                 <table class="w-full text-left border-collapse" id="mainDokterTable">
                     <thead>
                         <tr class="bg-gray-50 text-gray-400 text-[11px] font-bold uppercase tracking-wide border-b border-gray-100">
@@ -118,12 +118,8 @@
                                     {{ $itemObat->nomor_batch ?? $itemObat->no_batch ?? $itemObat->kode_batch ?? 'BATCH-' . str_pad($loop->iteration, 3, '0', STR_PAD_LEFT) }}
                                 </td>
                                 <td class="py-3.5 px-6">
-                                    <div class="font-semibold text-gray-800">
-                                        {{ $itemObat->nama_obat ?? $itemObat->obat->nama_obat ?? '-' }}
-                                    </div>
-                                    <div class="text-[11px] text-gray-400">
-                                        Satuan: {{ $itemObat->satuan ?? $itemObat->obat->satuan ?? 'Tablet' }}
-                                    </div>
+                                    <div class="font-semibold text-gray-800">{{ $itemObat->nama_obat ?? $itemObat->obat->nama_obat ?? '-' }}</div>
+                                    <div class="text-[11px] text-gray-400">Satuan: {{ $itemObat->satuan ?? $itemObat->obat->satuan ?? 'Tablet' }}</div>
                                 </td>
                                 <td class="py-3.5 px-6 text-xs text-gray-600 whitespace-nowrap">
                                     @if(!empty($hargaJual) && $hargaJual > 0)
@@ -153,7 +149,7 @@
                         @empty
                             <tr>
                                 <td colspan="6" class="py-10 px-6 text-center text-gray-400 text-sm">
-                                    Data stok batch obat belum tersedia. Silakan impor <code>obat.csv</code> dan <code>stok_batch.csv</code>.
+                                    Data stok batch obat belum tersedia.
                                 </td>
                             </tr>
                         @endforelse
@@ -161,7 +157,6 @@
                 </table>
 
             @elseif($activeTab === 'pasien')
-                <!-- TABEL RIWAYAT PASIEN -->
                 <table class="w-full text-left border-collapse" id="mainDokterTable">
                     <thead>
                         <tr class="bg-gray-50 text-gray-400 text-[11px] font-bold uppercase tracking-wide border-b border-gray-100">
@@ -183,18 +178,10 @@
                                 <td class="py-3.5 px-6 font-mono text-xs font-bold text-[#0ea5e9] whitespace-nowrap">
                                     {{ $p->no_rm ?? 'RM-' . str_pad($pasienId, 6, '0', STR_PAD_LEFT) }}
                                 </td>
-                                <td class="py-3.5 px-6 font-mono text-xs text-gray-500 whitespace-nowrap">
-                                    {{ $p->nik ?? '-' }}
-                                </td>
-                                <td class="py-3.5 px-6 font-semibold text-gray-800">
-                                    {{ $namaPasien }}
-                                </td>
-                                <td class="py-3.5 px-6 text-xs text-gray-600">
-                                    {{ $p->jenis_kelamin ?? '-' }}
-                                </td>
-                                <td class="py-3.5 px-6 text-xs text-gray-500 whitespace-nowrap">
-                                    {{ $p->tanggal_lahir ?? '-' }}
-                                </td>
+                                <td class="py-3.5 px-6 font-mono text-xs text-gray-500 whitespace-nowrap">{{ $p->nik ?? '-' }}</td>
+                                <td class="py-3.5 px-6 font-semibold text-gray-800">{{ $namaPasien }}</td>
+                                <td class="py-3.5 px-6 text-xs text-gray-600">{{ $p->jenis_kelamin ?? '-' }}</td>
+                                <td class="py-3.5 px-6 text-xs text-gray-500 whitespace-nowrap">{{ $p->tanggal_lahir ?? '-' }}</td>
                                 <td class="py-3.5 px-6 text-right whitespace-nowrap">
                                     <a href="{{ route('dokter.riwayat_pasien', $pasienId) }}"
                                        class="inline-block bg-sky-50 hover:bg-[#0ea5e9] text-[#0ea5e9] hover:text-white text-xs font-semibold px-3.5 py-1 rounded-md transition">
@@ -221,21 +208,25 @@
                             <th class="py-3.5 px-6">No. RM & Nama Pasien</th>
                             <th class="py-3.5 px-6">Jenis Pasien</th>
                             <th class="py-3.5 px-6">Keluhan</th>
-                            <th class="py-3.5 px-6">Status Antrian</th>
+                            <th class="py-3.5 px-6">Status Antrian (Edit)</th>
                             <th class="py-3.5 px-6 text-right">Aksi Pemeriksaan</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100 text-sm text-gray-700">
                         @forelse($antrian ?? [] as $row)
                             @php
-                                $status = strtolower($row->status ?? 'menunggu');
+                                $status = strtolower(trim($row->status ?? 'menunggu'));
+                                $normalizedStatus = in_array($status, ['diproses', 'diperiksa', 'menunggu_obat', 'menunggu obat']) ? 'diproses' : ($status === 'selesai' ? 'selesai' : 'menunggu');
                                 $jenisBayar = strtoupper($row->jenis_pasien ?? $row->kategori_pasien ?? 'UMUM');
-                                $rowId = $row->id_antrian ?? $row->id_kunjungan ?? $row->id ?? $loop->iteration;
+                                $rowId = $row->id ?? $row->id_antrian ?? $loop->iteration;
                                 $prefixAntrian = str_contains($poliDokter, 'GIGI') ? 'G-' : 'U-';
+                                $nomorTampil = $row->nomor_antrian ?? $row->no_antrian ?? ($prefixAntrian . str_pad($loop->iteration, 3, '0', STR_PAD_LEFT));
                             @endphp
-                            <tr class="transition data-row {{ $status === 'diperiksa' ? 'bg-rose-50/40 hover:bg-rose-50/70' : 'hover:bg-slate-50/80' }}">
+                            <tr class="transition data-row {{ $normalizedStatus === 'diproses' ? 'bg-amber-50/40 hover:bg-amber-50/70' : ($normalizedStatus === 'selesai' ? 'bg-emerald-50/30 hover:bg-emerald-50/60' : 'hover:bg-slate-50/80') }}"
+                                data-status="{{ $normalizedStatus }}"
+                                data-jenis="{{ strtolower($jenisBayar) }}">
                                 <td class="py-3.5 px-6 font-mono font-bold text-[#0ea5e9] whitespace-nowrap">
-                                    {{ $row->no_antrian ?? $prefixAntrian . str_pad($loop->iteration, 3, '0', STR_PAD_LEFT) }}
+                                    {{ $nomorTampil }}
                                 </td>
                                 <td class="py-3.5 px-6">
                                     <div class="font-semibold text-gray-800">
@@ -253,39 +244,25 @@
                                     @endif
                                 </td>
                                 <td class="py-3.5 px-6 text-xs text-gray-600">
-                                    {{ $row->keluhan ?? '-' }}
+                                    {{ $row->keluhan ?: '-' }}
                                 </td>
                                 <td class="py-3.5 px-6 whitespace-nowrap">
-                                    @if($status === 'diperiksa')
-                                        <span class="bg-rose-50 border border-rose-200 text-rose-600 text-xs font-semibold px-3 py-1 rounded-md">Diperiksa</span>
-                                    @elseif($status === 'menunggu obat')
-                                        <span class="bg-amber-50 border border-amber-200 text-amber-700 text-xs font-semibold px-3 py-1 rounded-md">Menunggu Obat</span>
-                                    @elseif($status === 'selesai')
-                                        <span class="bg-slate-100 text-slate-600 text-xs font-semibold px-3 py-1 rounded-md">Selesai</span>
-                                    @else
-                                        <span class="bg-slate-100 text-slate-700 text-xs font-semibold px-3 py-1 rounded-md">Menunggu</span>
-                                    @endif
+                                    <form action="{{ route('dokter.antrian.update_status', $rowId) }}" method="POST" class="inline-flex items-center gap-2">
+                                        @csrf
+                                        @method('PATCH')
+                                        <select name="status" onchange="this.form.submit()"
+                                            class="text-xs font-semibold px-3 py-1.5 rounded-lg border cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0ea5e9] {{ $normalizedStatus === 'selesai' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : ($normalizedStatus === 'diproses' ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-slate-100 border-slate-200 text-slate-700') }}">
+                                            <option value="menunggu" {{ $normalizedStatus === 'menunggu' ? 'selected' : '' }}>Menunggu</option>
+                                            <option value="diproses" {{ $normalizedStatus === 'diproses' ? 'selected' : '' }}>Diproses</option>
+                                            <option value="selesai" {{ $normalizedStatus === 'selesai' ? 'selected' : '' }}>Selesai</option>
+                                        </select>
+                                    </form>
                                 </td>
                                 <td class="py-3.5 px-6 text-right whitespace-nowrap space-x-1.5">
-                                    @if($status === 'menunggu')
-                                        <form action="{{ route('dokter.antrian.mulai_periksa', $rowId) }}" method="POST" class="inline">
-                                            @csrf
-                                            @method('PATCH')
-                                            <button type="submit"
-                                                class="bg-sky-50 hover:bg-[#0ea5e9] text-[#0ea5e9] hover:text-white text-xs font-semibold px-3.5 py-1 rounded-md transition cursor-pointer">
-                                                Panggil & Periksa
-                                            </button>
-                                        </form>
-                                    @elseif($status === 'diperiksa')
-                                        <a href="{{ route('dokter.rekam_medis', $rowId) }}"
-                                           class="inline-block bg-[#0ea5e9] hover:bg-[#0284c7] text-white text-xs font-semibold px-3.5 py-1 rounded-md transition">
-                                            Isi Diagnosis & Resep
-                                        </a>
-                                    @else
-                                        <span class="bg-slate-100 text-slate-400 text-xs font-medium px-3.5 py-1 rounded-md">
-                                            {{ ucfirst($status) }}
-                                        </span>
-                                    @endif
+                                    <a href="{{ route('dokter.rekam_medis', $rowId) }}"
+                                       class="inline-block bg-[#0ea5e9] hover:bg-[#0284c7] text-white text-xs font-semibold px-3.5 py-1.5 rounded-md transition">
+                                        Isi Diagnosis & Resep
+                                    </a>
                                 </td>
                             </tr>
                         @empty
@@ -316,24 +293,29 @@
 
 <script>
     function filterActiveTable() {
-        const keyword = document.getElementById('searchTableInput').value.toLowerCase().trim();
+        const searchEl = document.getElementById('searchTableInput');
+        const keyword = searchEl ? searchEl.value.toLowerCase().trim() : '';
         const jenisEl = document.getElementById('filterJenisSelect');
         const jenisVal = jenisEl ? jenisEl.value.toLowerCase().trim() : '';
-        const filterVal = document.getElementById('filterStatusSelect').value.toLowerCase().trim();
+        const statusEl = document.getElementById('filterStatusSelect');
+        const filterVal = statusEl ? statusEl.value.toLowerCase().trim() : '';
         const rows = document.querySelectorAll('#mainDokterTable .data-row');
 
         rows.forEach(row => {
-            const text = row.innerText.toLowerCase();
-            const matchSearch = keyword === '' || text.includes(keyword);
-            const matchJenis = jenisVal === '' || text.includes(jenisVal);
-            const matchFilter = filterVal === '' || text.includes(filterVal);
+            const cells = Array.from(row.querySelectorAll('td'));
+            const searchableText = cells.slice(0, 4).map(td => td.innerText.toLowerCase()).join(' ');
+            const rowJenis = (row.dataset.jenis || searchableText).toLowerCase();
+            const statusSelect = row.querySelector('select[name="status"]');
+            const rowStatus = statusSelect ? statusSelect.value.toLowerCase() : (row.dataset.status || row.innerText.toLowerCase());
 
-            if (matchSearch && matchJenis && matchFilter) {
-                row.classList.remove('hidden');
-            } else {
-                row.classList.add('hidden');
-            }
+            const matchSearch = keyword === '' || searchableText.includes(keyword);
+            const matchJenis  = jenisVal === '' || rowJenis.includes(jenisVal);
+            const matchFilter = filterVal === '' || rowStatus.includes(filterVal);
+
+            row.style.display = (matchSearch && matchJenis && matchFilter) ? '' : 'none';
         });
     }
+
+    document.addEventListener('DOMContentLoaded', filterActiveTable);
 </script>
 @endsection

@@ -141,27 +141,71 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
 // RUTE KHUSUS DOKTER
 // ==========================================
 Route::middleware(['auth', 'role:dokter'])->prefix('dokter')->name('dokter.')->group(function () {
-    Route::get('/antrian-poli', function () {
-        if (request('tab') === 'obat') {
+        Route::get('/antrian-poli', function (Request $request) {
+        if ($request->input('tab') === 'obat') {
             return redirect()->route('dokter.obat.index');
         }
-        $poliDokter = Auth::user()->poli ?? 'Umum';
-        $pasien  = Schema::hasTable('pasiens') ? Pasien::latest()->get() : collect();
+        if ($request->input('tab') === 'pasien') {
+            return redirect()->route('dokter.riwayat_pasien');
+        }
+        if ($request->input('tab') === 'laporan') {
+            return redirect()->route('dokter.laporan');
+        }
+
+        $poliDokter  = Auth::user()->poli ?? 'Umum';
+        $poliKeyword = strtolower(trim(preg_replace('/^poli\s+/i', '', (string) $poliDokter)));
+        $pasien      = Schema::hasTable('pasiens') ? Pasien::latest()->get() : collect();
 
         $antrian = collect();
-        if (class_exists(Antrian::class) && Schema::hasTable('antrians')) {
-            $query = Antrian::whereDate('created_at', today());
-            if (Schema::hasColumn('antrians', 'poli')) {
-                $query->where('poli', 'like', "%{$poliDokter}%");
+        if (class_exists(Antrian::class) && Schema::hasTable('antrian')) {
+            $todayWib = \Carbon\Carbon::now('Asia/Jakarta')->toDateString();
+            $todayUtc = \Carbon\Carbon::now('UTC')->toDateString();
+
+            $query = Antrian::with('pasien')
+                ->where(function ($q) use ($todayWib, $todayUtc) {
+                    $q->whereDate('created_at', $todayWib)
+                      ->orWhereDate('created_at', $todayUtc);
+                });
+
+            if (Schema::hasColumn('antrian', 'poli') && $poliKeyword !== '') {
+                $query->whereRaw('LOWER(poli) LIKE ?', ["%{$poliKeyword}%"]);
             }
+
+            if ($request->filled('search')) {
+                $s = strtolower(trim($request->input('search')));
+                $query->where(function ($q) use ($s) {
+                    $q->whereRaw('LOWER(nomor_antrian) LIKE ?', ["%{$s}%"])
+                      ->orWhereRaw('LOWER(COALESCE(keluhan, "")) LIKE ?', ["%{$s}%"])
+                      ->orWhereHas('pasien', function ($qp) use ($s) {
+                          $qp->whereRaw('LOWER(COALESCE(nama, "")) LIKE ?', ["%{$s}%"])
+                             ->orWhereRaw('LOWER(COALESCE(no_rm, "")) LIKE ?', ["%{$s}%"]);
+                      });
+                });
+            }
+
+            if ($request->filled('jenis') && !str_contains(strtolower($request->input('jenis')), 'semua')) {
+                $j = strtolower(trim($request->input('jenis')));
+                $query->whereRaw('LOWER(COALESCE(jenis_pasien, "umum")) = ?', [$j]);
+            }
+
+            if ($request->filled('status') && !str_contains(strtolower($request->input('status')), 'semua')) {
+                $st = strtolower(trim($request->input('status')));
+                if ($st === 'diproses') {
+                    $query->whereIn(DB::raw('LOWER(status)'), ['diproses', 'diperiksa', 'menunggu_obat']);
+                } else {
+                    $query->whereRaw('LOWER(status) = ?', [$st]);
+                }
+            }
+
             $antrian = $query->orderBy('id')->get();
         }
 
+        $antrians = $antrian;
         $obat = (class_exists(Obat::class) && Schema::hasTable('obats'))
             ? Obat::latest()->get()
             : collect();
 
-        return view('dokter.antrian_poli', compact('pasien', 'antrian', 'obat'));
+        return view('dokter.antrian_poli', compact('pasien', 'antrian', 'antrians', 'obat'));
     })->name('antrian_poli');
 
     Route::patch('/antrian/{id}/mulai-periksa', function ($id) {
@@ -175,6 +219,16 @@ Route::middleware(['auth', 'role:dokter'])->prefix('dokter')->name('dokter.')->g
         }
         return back();
     })->name('antrian.mulai_periksa');
+
+    Route::patch('/antrian/{id}/status', function (\Illuminate\Http\Request $request, $id) {
+        $antrian = \App\Models\Antrian::findOrFail($id);
+        $status = strtolower(trim((string) $request->input('status')));
+        if (!in_array($status, ['menunggu', 'diproses', 'diperiksa', 'menunggu_obat', 'selesai', 'batal'])) {
+            return back()->with('error', 'Status antrian tidak valid.');
+        }
+        $antrian->update(['status' => $status]);
+        return back()->with('success', 'Status antrian ' . $antrian->nomor_antrian . ' berhasil diubah menjadi ' . ucfirst($status) . '.');
+    })->name('antrian.update_status');
 
     Route::get('/rekam-medis/{id?}', function ($id = null) {
         $antrian = (class_exists(Antrian::class) && $id) ? Antrian::find($id) : null;
@@ -201,10 +255,10 @@ Route::middleware(['auth', 'role:dokter'])->prefix('dokter')->name('dokter.')->g
             }
 
             $updateData = ['status' => 'Menunggu Obat'];
-            if (Schema::hasColumn('antrians', 'diagnosis')) {
+            if (Schema::hasColumn('antrian', 'diagnosis')) {
                 $updateData['diagnosis'] = $request->diagnosis;
             }
-            if (Schema::hasColumn('antrians', 'keluhan') && $request->filled('keluhan')) {
+            if (Schema::hasColumn('antrian', 'keluhan') && $request->filled('keluhan')) {
                 $updateData['keluhan'] = $request->keluhan;
             }
             $antrian->update($updateData);
@@ -221,8 +275,8 @@ Route::middleware(['auth', 'role:dokter'])->prefix('dokter')->name('dokter.')->g
         $pasien = null;
         if ($id && \Illuminate\Support\Facades\Schema::hasTable('pasiens')) {
             $pasien = \App\Models\Pasien::find($id);
-            if (!$pasien && \Illuminate\Support\Facades\Schema::hasTable('antrians')) {
-                $antrian = \Illuminate\Support\Facades\DB::table('antrians')->where('id', $id)->first();
+            if (!$pasien && \Illuminate\Support\Facades\Schema::hasTable('antrian')) {
+                $antrian = \Illuminate\Support\Facades\DB::table('antrian')->where('id', $id)->first();
                 if ($antrian && isset($antrian->pasien_id)) {
                     $pasien = \App\Models\Pasien::find($antrian->pasien_id);
                 }
@@ -265,7 +319,7 @@ Route::middleware(['auth', 'role:dokter'])->prefix('dokter')->name('dokter.')->g
         $kunjunganGigi = 0;
         $totalPendapatan = 0;
 
-        if (class_exists(Antrian::class) && Schema::hasTable('antrians')) {
+        if (class_exists(Antrian::class) && Schema::hasTable('antrian')) {
             $kunjunganPeriode = Antrian::whereBetween('created_at', [$startDate . ' 00:00:00', $endDate . ' 23:59:59'])->get();
             $kunjunganUmum = $kunjunganPeriode->filter(fn($item) => str_contains(strtolower($item->poli ?? ''), 'umum'))->count();
             $kunjunganGigi = $kunjunganPeriode->filter(fn($item) => str_contains(strtolower($item->poli ?? ''), 'gigi'))->count();
@@ -306,7 +360,7 @@ Route::middleware(['auth', 'role:petugas,staf'])->prefix('petugas')->name('petug
         $pasiens = Schema::hasTable('pasiens') ? Pasien::orderBy('nama')->get() : collect();
 
         $antrians = collect();
-        if (class_exists(Antrian::class) && Schema::hasTable('antrians')) {
+        if (class_exists(Antrian::class) && Schema::hasTable('antrian')) {
             $queryAntrian = Antrian::whereDate('created_at', today())->orderByDesc('id');
             if (method_exists(Antrian::class, 'pasien')) {
                 $queryAntrian->with('pasien');
@@ -354,7 +408,7 @@ Route::middleware(['auth', 'role:petugas,staf'])->prefix('petugas')->name('petug
 
     Route::get('/riwayat-kunjungan', function () {
         $riwayat = collect();
-        if (class_exists(Antrian::class) && Schema::hasTable('antrians')) {
+        if (class_exists(Antrian::class) && Schema::hasTable('antrian')) {
             $q = Antrian::latest();
             if (method_exists(Antrian::class, 'pasien')) {
                 $q->with('pasien');
