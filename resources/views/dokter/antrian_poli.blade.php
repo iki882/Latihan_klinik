@@ -269,6 +269,12 @@
                             <tr>
                                 <td colspan="6" class="py-10 px-6 text-center text-gray-400 text-sm">
                                     Belum ada antrian pasien untuk Poli {{ ucfirst(strtolower($poliDokter)) }} hari ini.
+@php $antrianPoliLain = \Illuminate\Support\Facades\DB::table('antrian')->whereDate('created_at', today())->get(); @endphp
+@if($antrianPoliLain->count() > 0)
+    <div class="mt-2 text-xs text-sky-600 font-medium">
+        Terdapat {{ $antrianPoliLain->count() }} antrian aktif di poli lain ({{ $antrianPoliLain->pluck('poli')->unique()->implode(', ') }}). Pastikan Petugas memilih <strong>Poli {{ ucfirst(strtolower($poliDokter)) }}</strong> saat mendaftarkan pasien.
+    </div>
+@endif
                                 </td>
                             </tr>
                         @endforelse

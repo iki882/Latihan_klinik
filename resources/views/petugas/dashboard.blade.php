@@ -97,7 +97,7 @@
             : collect();
     @endphp
     @forelse ($daftarPoli as $poli)
-        <option value="{{ $poli->{$colNamaPoli} }}">{{ $poli->{$colNamaPoli} }}</option>
+        <option value="{{ $poli->{$colNamaPoli} }}" {{ str_contains(strtolower($poli->{$colNamaPoli}), 'umum') ? 'selected' : '' }}>{{ $poli->{$colNamaPoli} }}</option>
     @empty
         <option value="Poli Umum" selected>Poli Umum</option>
         <option value="Poli Gigi">Poli Gigi</option>
@@ -260,7 +260,7 @@
             : collect();
     @endphp
     @forelse ($daftarPoli as $poli)
-        <option value="{{ $poli->{$colNamaPoli} }}">{{ $poli->{$colNamaPoli} }}</option>
+        <option value="{{ $poli->{$colNamaPoli} }}" {{ str_contains(strtolower($poli->{$colNamaPoli}), 'umum') ? 'selected' : '' }}>{{ $poli->{$colNamaPoli} }}</option>
     @empty
         <option value="Poli Umum">Poli Umum</option>
         <option value="Poli Gigi">Poli Gigi</option>
