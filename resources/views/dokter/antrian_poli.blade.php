@@ -51,8 +51,16 @@
                 class="flex-1 min-w-[230px] bg-white border border-slate-200 rounded-lg px-4 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0ea5e9] transition">
 
             @if($activeTab === 'antrian')
+                <select id="filterPoliSelect" autocomplete="off" onchange="window.location.href='{{ route('dokter.antrian_poli') }}?poli=' + this.value"
+                    class="w-44 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-600 focus:outline-none focus:ring-2 focus:ring-[#0ea5e9] transition">
+                    <option value="mine" {{ request('poli', 'mine') === 'mine' ? 'selected' : '' }}>Poli Saya ({{ ucfirst(strtolower($poliDokter)) }})</option>
+                    <option value="all" {{ request('poli') === 'all' ? 'selected' : '' }}>Semua Poli</option>
+                    <option value="umum" {{ request('poli') === 'umum' ? 'selected' : '' }}>Poli Umum</option>
+                    <option value="gigi" {{ request('poli') === 'gigi' ? 'selected' : '' }}>Poli Gigi</option>
+                </select>
+
                 <select id="filterJenisSelect" autocomplete="off" onchange="filterActiveTable()"
-                    class="w-40 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-600 focus:outline-none focus:ring-2 focus:ring-[#0ea5e9] transition">
+                    class="w-36 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-600 focus:outline-none focus:ring-2 focus:ring-[#0ea5e9] transition">
                     <option value="">Semua Jenis</option>
                     <option value="umum">UMUM</option>
                     <option value="bpjs">BPJS</option>
@@ -272,7 +280,7 @@
 @php $antrianPoliLain = \Illuminate\Support\Facades\DB::table('antrian')->whereDate('created_at', today())->get(); @endphp
 @if($antrianPoliLain->count() > 0)
     <div class="mt-2 text-xs text-sky-600 font-medium">
-        Terdapat {{ $antrianPoliLain->count() }} antrian aktif di poli lain ({{ $antrianPoliLain->pluck('poli')->unique()->implode(', ') }}). Pastikan Petugas memilih <strong>Poli {{ ucfirst(strtolower($poliDokter)) }}</strong> saat mendaftarkan pasien.
+        Terdapat {{ $antrianPoliLain->count() }} antrian aktif di poli lain ({{ $antrianPoliLain->pluck('poli')->unique()->implode(', ') }}). Pastikan Petugas memilih <strong>Poli {{ ucfirst(strtolower($poliDokter)) }}</strong> saat mendaftarkan pasien, atau <a href="{{ route('dokter.antrian_poli', ['poli' => 'all']) }}" class="underline font-bold hover:text-sky-800">klik di sini untuk tampilkan semua poli</a>.
     </div>
 @endif
                                 </td>

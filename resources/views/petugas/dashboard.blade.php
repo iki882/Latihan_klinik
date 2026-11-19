@@ -71,11 +71,11 @@
     {{-- Form Cepat: Masukkan Pasien ke Antrian Poli Hari Ini (Otomatis Muncul di Dashboard Dokter) --}}
     <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
         <h2 class="text-sm font-bold text-slate-800 mb-3">Daftarkan Pasien ke Antrian Poli Hari Ini</h2>
-        <form action="{{ route('petugas.antrian.store') }}" method="POST" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+        <form action="{{ route('petugas.antrian.store') }}" method="POST" autocomplete="off" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
             @csrf
             <div>
                 <label class="block text-gray-500 text-[11px] font-bold uppercase mb-1">Pilih Pasien</label>
-                <select name="pasien_id" required class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm">
+                <select name="pasien_id" autocomplete="off" required class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm">
                     <option value="">-- Pilih Pasien / No. RM --</option>
                     @foreach(($pasiens ?? []) as $p)
                         <option value="{{ $p->id }}" {{ request('pasien_id') == $p->id ? 'selected' : '' }}>
@@ -86,7 +86,7 @@
             </div>
             <div>
                 <label class="block text-gray-500 text-[11px] font-bold uppercase mb-1">Poli Tujuan</label>
-                <select name="poli" required class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm">
+                <select name="poli" autocomplete="off" required class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm">
     @php
         $poliTable = \Illuminate\Support\Facades\Schema::hasTable('polis') ? 'polis'
             : (\Illuminate\Support\Facades\Schema::hasTable('master_polis') ? 'master_polis'
@@ -234,11 +234,11 @@
     {{-- Form Cepat: Masukkan Pasien ke Antrian Poli Hari Ini (Otomatis Muncul di Dashboard Dokter) --}}
     <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
         <h2 class="text-sm font-bold text-slate-800 mb-3">Daftarkan Pasien ke Antrian Poli Hari Ini</h2>
-        <form action="{{ route('petugas.antrian.store') }}" method="POST" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+        <form action="{{ route('petugas.antrian.store') }}" method="POST" autocomplete="off" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
             @csrf
             <div>
                 <label class="block text-gray-500 text-[11px] font-bold uppercase mb-1">Pilih Pasien</label>
-                <select name="pasien_id" required class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm">
+                <select name="pasien_id" autocomplete="off" required class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm">
                     <option value="">-- Pilih Pasien / No. RM --</option>
                     @foreach(($pasiens ?? []) as $p)
                         <option value="{{ $p->id }}" {{ request('pasien_id') == $p->id ? 'selected' : '' }}>
@@ -249,7 +249,7 @@
             </div>
             <div>
                 <label class="block text-gray-500 text-[11px] font-bold uppercase mb-1">Poli Tujuan</label>
-                <select name="poli" required class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm">
+                <select name="poli" autocomplete="off" required class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm">
     @php
         $poliTable = \Illuminate\Support\Facades\Schema::hasTable('polis') ? 'polis'
             : (\Illuminate\Support\Facades\Schema::hasTable('master_polis') ? 'master_polis'

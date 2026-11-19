@@ -153,6 +153,7 @@ Route::middleware(['auth', 'role:dokter'])->prefix('dokter')->name('dokter.')->g
         }
 
         $poliDokter  = Auth::user()->poli ?? 'Umum';
+        $poliFilter  = strtolower(trim((string) $request->input('poli', 'mine')));
         $poliKeyword = strtolower(trim(preg_replace('/^poli\s+/i', '', (string) $poliDokter)));
         $pasien      = Schema::hasTable('pasiens') ? Pasien::latest()->get() : collect();
 
@@ -167,33 +168,12 @@ Route::middleware(['auth', 'role:dokter'])->prefix('dokter')->name('dokter.')->g
                       ->orWhereDate('created_at', $todayUtc);
                 });
 
-            if (Schema::hasColumn('antrian', 'poli') && $poliKeyword !== '') {
-                $query->whereRaw('LOWER(poli) LIKE ?', ["%{$poliKeyword}%"]);
-            }
-
-            if ($request->filled('search')) {
-                $s = strtolower(trim($request->input('search')));
-                $query->where(function ($q) use ($s) {
-                    $q->whereRaw('LOWER(nomor_antrian) LIKE ?', ["%{$s}%"])
-                      ->orWhereRaw('LOWER(COALESCE(keluhan, "")) LIKE ?', ["%{$s}%"])
-                      ->orWhereHas('pasien', function ($qp) use ($s) {
-                          $qp->whereRaw('LOWER(COALESCE(nama, "")) LIKE ?', ["%{$s}%"])
-                             ->orWhereRaw('LOWER(COALESCE(no_rm, "")) LIKE ?', ["%{$s}%"]);
-                      });
-                });
-            }
-
-            if ($request->filled('jenis') && !str_contains(strtolower($request->input('jenis')), 'semua')) {
-                $j = strtolower(trim($request->input('jenis')));
-                $query->whereRaw('LOWER(COALESCE(jenis_pasien, "umum")) = ?', [$j]);
-            }
-
-            if ($request->filled('status') && !str_contains(strtolower($request->input('status')), 'semua')) {
-                $st = strtolower(trim($request->input('status')));
-                if ($st === 'diproses') {
-                    $query->whereIn(DB::raw('LOWER(status)'), ['diproses', 'diperiksa', 'menunggu_obat']);
-                } else {
-                    $query->whereRaw('LOWER(status) = ?', [$st]);
+            if (Schema::hasColumn('antrian', 'poli') && $poliFilter !== 'all') {
+                $targetPoli = ($poliFilter === 'mine' || $poliFilter === '')
+                    ? $poliKeyword
+                    : strtolower(trim(preg_replace('/^poli\s+/i', '', $poliFilter)));
+                if ($targetPoli !== '') {
+                    $query->whereRaw('LOWER(poli) LIKE ?', ["%{$targetPoli}%"]);
                 }
             }
 
