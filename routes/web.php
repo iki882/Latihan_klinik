@@ -210,6 +210,200 @@ Route::middleware(['auth', 'role:dokter'])->prefix('dokter')->name('dokter.')->g
         return back()->with('success', 'Status antrian ' . $antrian->nomor_antrian . ' berhasil diubah menjadi ' . ucfirst($status) . '.');
     })->name('antrian.update_status');
 
+    // === START_SYNC_DIAGNOSIS_FEFO ===
+    Route::get('/rekam-medis/{id}', function ($id) {
+        $antrian = Antrian::with('pasien')->findOrFail($id);
+        if (in_array(strtolower((string) $antrian->status), ['menunggu', ''])) {
+            $antrian->update(['status' => 'diproses']);
+        }
+
+        $obatTable = Schema::hasTable('obats') ? 'obats' : (Schema::hasTable('obat') ? 'obat' : null);
+        $batchTable = Schema::hasTable('stok_batches') ? 'stok_batches' : (Schema::hasTable('stok_batch') ? 'stok_batch' : null);
+        $today = \Carbon\Carbon::now('Asia/Jakarta')->toDateString();
+
+        $obats = collect();
+        if ($obatTable) {
+            $obats = DB::table($obatTable)->get()->map(function ($o) use ($batchTable, $today) {
+                $totalStok = (int) ($o->stok ?? 0);
+                $nearestExp = null;
+                $nearestBatch = null;
+
+                if ($batchTable) {
+                    $fkCol = Schema::hasColumn($batchTable, 'obat_id') ? 'obat_id' : 'id_obat';
+                    $stokCol = Schema::hasColumn($batchTable, 'stok') ? 'stok' : 'jumlah';
+                    $expCol = Schema::hasColumn($batchTable, 'tanggal_kedaluwarsa') ? 'tanggal_kedaluwarsa'
+                        : (Schema::hasColumn($batchTable, 'tanggal_kadaluarsa') ? 'tanggal_kadaluarsa' : 'expired_date');
+                    $batchCol = Schema::hasColumn($batchTable, 'nomor_batch') ? 'nomor_batch'
+                        : (Schema::hasColumn($batchTable, 'no_batch') ? 'no_batch' : 'kode_batch');
+
+                    $batches = DB::table($batchTable)
+                        ->where($fkCol, $o->id)
+                        ->where($stokCol, '>', 0)
+                        ->orderBy($expCol, 'asc')
+                        ->get();
+
+                    if ($batches->count() > 0) {
+                        $totalStok = (int) $batches->sum($stokCol);
+                        $validBatch = $batches->first(fn($b) => empty($b->{$expCol}) || $b->{$expCol} >= $today) ?? $batches->first();
+                        $nearestExp = $validBatch->{$expCol} ?? null;
+                        $nearestBatch = $validBatch->{$batchCol} ?? null;
+                    }
+                }
+
+                $o->stok_tersedia = $totalStok;
+                $o->stok = $totalStok;
+                $namaAsli = $o->nama_obat ?? $o->nama ?? 'Obat #' . $o->id;
+                $satuan = $o->satuan ?? 'Tablet';
+                $infoBatch = $nearestBatch ? " | Batch FEFO: {$nearestBatch}" : '';
+                $infoExp = $nearestExp ? " | Exp: " . \Carbon\Carbon::parse($nearestExp)->format('d M Y') : '';
+                $o->nama_obat = "{$namaAsli} (Stok: {$totalStok} {$satuan}{$infoBatch}{$infoExp})";
+                $o->nama = $o->nama_obat;
+                return $o;
+            });
+        }
+
+        $obat = $obats;
+        $daftarObat = $obats;
+        $noAntrian = $antrian->nomor_antrian ?? '-';
+
+        return view('dokter.rekam_medis', compact('antrian', 'obats', 'obat', 'daftarObat', 'noAntrian'));
+    })->name('rekam_medis');
+
+    Route::post('/rekam-medis/{id}', function (Request $request, $id) {
+        $antrian = Antrian::with('pasien')->findOrFail($id);
+        $request->validate([
+            'diagnosis' => 'required|string|max:2000',
+        ], [
+            'diagnosis.required' => 'Diagnosis dokter wajib diisi sebelum dikirim ke petugas.',
+        ]);
+
+        $keluhan = trim((string) $request->input('keluhan', $antrian->keluhan ?? ''));
+        $diagnosis = trim((string) $request->input('diagnosis'));
+
+        $items = [];
+        if ($request->has('resep') && is_array($request->input('resep'))) {
+            foreach ($request->input('resep') as $row) {
+                if (!empty($row['obat_id'])) {
+                    $items[] = [
+                        'obat_id' => $row['obat_id'],
+                        'jumlah'  => $row['jumlah'] ?? $row['qty'] ?? 1,
+                        'aturan'  => $row['aturan_pakai'] ?? $row['aturan'] ?? '3x1 Sesudah Makan',
+                    ];
+                }
+            }
+        } else {
+            $obatIds = (array) ($request->input('obat_id') ?? $request->input('obat_ids') ?? $request->input('resep_obat_id') ?? []);
+            $jumlahs = (array) ($request->input('jumlah') ?? $request->input('jumlahs') ?? $request->input('qty') ?? $request->input('resep_jumlah') ?? []);
+            $aturans = (array) ($request->input('aturan_pakai') ?? $request->input('aturan') ?? $request->input('dosis') ?? $request->input('resep_aturan') ?? []);
+            foreach ($obatIds as $idx => $oid) {
+                if (!empty($oid)) {
+                    $items[] = [
+                        'obat_id' => $oid,
+                        'jumlah'  => $jumlahs[$idx] ?? 1,
+                        'aturan'  => $aturans[$idx] ?? '3x1 Sesudah Makan',
+                    ];
+                }
+            }
+        }
+
+        $obatTable = Schema::hasTable('obats') ? 'obats' : (Schema::hasTable('obat') ? 'obat' : null);
+        $batchTable = Schema::hasTable('stok_batches') ? 'stok_batches' : (Schema::hasTable('stok_batch') ? 'stok_batch' : null);
+        $today = \Carbon\Carbon::now('Asia/Jakarta')->toDateString();
+
+        $daftarResepTerkirim = [];
+
+        DB::transaction(function () use ($antrian, $keluhan, $diagnosis, $items, $obatTable, $batchTable, $today, &$daftarResepTerkirim) {
+            foreach ($items as $it) {
+                $obatId = $it['obat_id'];
+                $qty = max(1, (int) $it['jumlah']);
+                $aturan = trim((string) $it['aturan']) ?: '3x1 Sesudah Makan';
+
+                $obatRow = $obatTable ? DB::table($obatTable)->where('id', $obatId)->first() : null;
+                $namaObat = $obatRow ? ($obatRow->nama_obat ?? $obatRow->nama ?? 'Obat #' . $obatId) : 'Obat #' . $obatId;
+                $satuan = $obatRow->satuan ?? 'Tablet';
+                $hargaJual = (float) ($obatRow->harga_jual ?? 0);
+
+                $batchDigunakan = [];
+                $sisaPotong = $qty;
+
+                if ($batchTable) {
+                    $fkCol = Schema::hasColumn($batchTable, 'obat_id') ? 'obat_id' : 'id_obat';
+                    $stokCol = Schema::hasColumn($batchTable, 'stok') ? 'stok' : 'jumlah';
+                    $expCol = Schema::hasColumn($batchTable, 'tanggal_kedaluwarsa') ? 'tanggal_kedaluwarsa'
+                        : (Schema::hasColumn($batchTable, 'tanggal_kadaluarsa') ? 'tanggal_kadaluarsa' : 'expired_date');
+                    $batchCol = Schema::hasColumn($batchTable, 'nomor_batch') ? 'nomor_batch'
+                        : (Schema::hasColumn($batchTable, 'no_batch') ? 'no_batch' : 'kode_batch');
+
+                    $batches = DB::table($batchTable)
+                        ->where($fkCol, $obatId)
+                        ->where($stokCol, '>', 0)
+                        ->orderByRaw("CASE WHEN {$expCol} >= ? THEN 0 ELSE 1 END ASC", [$today])
+                        ->orderBy($expCol, 'asc')
+                        ->get();
+
+                    foreach ($batches as $b) {
+                        if ($sisaPotong <= 0) break;
+                        $tersedia = (int) $b->{$stokCol};
+                        $ambil = min($tersedia, $sisaPotong);
+                        DB::table($batchTable)->where('id', $b->id)->update([
+                            $stokCol => max(0, $tersedia - $ambil),
+                        ]);
+                        $kodeB = $b->{$batchCol} ?? ('BATCH-' . $b->id);
+                        $expB = !empty($b->{$expCol}) ? \Carbon\Carbon::parse($b->{$expCol})->format('d M Y') : '-';
+                        $batchDigunakan[] = "{$kodeB} ({$ambil} {$satuan}, Exp: {$expB})";
+                        $sisaPotong -= $ambil;
+                    }
+                }
+
+                if ($obatTable && Schema::hasColumn($obatTable, 'stok') && $obatRow) {
+                    DB::table($obatTable)->where('id', $obatId)->update([
+                        'stok' => max(0, ((int) $obatRow->stok) - $qty),
+                    ]);
+                }
+
+                $daftarResepTerkirim[] = [
+                    'obat_id'    => $obatId,
+                    'nama_obat'  => $namaObat,
+                    'jumlah'     => $qty,
+                    'satuan'     => $satuan,
+                    'aturan'     => $aturan,
+                    'harga_jual' => $hargaJual,
+                    'subtotal'   => $hargaJual * $qty,
+                    'batch_fefo' => !empty($batchDigunakan) ? implode(', ', $batchDigunakan) : 'Stok Master',
+                ];
+            }
+
+            if (Schema::hasTable('rekam_medis')) {
+                $rmData = [];
+                if (Schema::hasColumn('rekam_medis', 'antrian_id')) $rmData['antrian_id'] = $antrian->id;
+                if (Schema::hasColumn('rekam_medis', 'pasien_id')) $rmData['pasien_id'] = $antrian->pasien_id;
+                if (Schema::hasColumn('rekam_medis', 'dokter_id')) $rmData['dokter_id'] = Auth::id();
+                if (Schema::hasColumn('rekam_medis', 'keluhan')) $rmData['keluhan'] = $keluhan;
+                if (Schema::hasColumn('rekam_medis', 'diagnosis')) $rmData['diagnosis'] = $diagnosis;
+                if (Schema::hasColumn('rekam_medis', 'diagnosa')) $rmData['diagnosa'] = $diagnosis;
+                if (Schema::hasColumn('rekam_medis', 'created_at')) $rmData['created_at'] = now();
+                if (Schema::hasColumn('rekam_medis', 'updated_at')) $rmData['updated_at'] = now();
+                if (!empty($rmData)) {
+                    DB::table('rekam_medis')->insert($rmData);
+                }
+            }
+
+            $antrian->update([
+                'keluhan'          => ($keluhan !== '' && $keluhan !== '-') ? $keluhan : $antrian->keluhan,
+                'diagnosis'        => $diagnosis,
+                'resep_data'       => json_encode($daftarResepTerkirim, JSON_UNESCAPED_UNICODE),
+                'dokter_pemeriksa' => Auth::user()->nama_lengkap ?? Auth::user()->name ?? 'Dokter',
+                'status'           => 'diproses',
+                'status_obat'      => 'siap_diserahkan',
+            ]);
+        });
+
+        $jmlObat = count($daftarResepTerkirim);
+        return redirect()->route('dokter.antrian_poli', ['poli' => 'all'])
+            ->with('success', "Diagnosis & {$jmlObat} resep obat untuk antrian {$antrian->nomor_antrian} berhasil disimpan (stok FEFO terpotong) dan dikirim ke Dashboard Petugas!");
+    })->name('rekam_medis.store');
+    // === END_SYNC_DIAGNOSIS_FEFO ===
+
     Route::get('/rekam-medis/{id?}', function ($id = null) {
         $antrian = (class_exists(Antrian::class) && $id) ? Antrian::find($id) : null;
         $daftarObat = (class_exists(Obat::class) && Schema::hasTable('obats') && Schema::hasColumn('obats', 'nama_obat'))
@@ -427,3 +621,26 @@ Route::get('/klinik/obat-acuan', [\App\Http\Controllers\Api\ObatAcuanController:
 Route::middleware(['auth', 'role:petugas,staf,admin'])
     ->post('/petugas/import-csv', [\App\Http\Controllers\PasienController::class, 'importCsv'])
     ->name('petugas.import_csv');
+
+
+Route::delete('/petugas/antrian/{id}', function ($id) {
+    $antrian = Antrian::findOrFail($id);
+    $nomor = $antrian->nomor_antrian ?? ('#' . $id);
+    $antrian->delete();
+    return back()->with('success', "Data antrian {$nomor} berhasil dihapus. Silakan daftarkan ulang jika ada koreksi.");
+})->middleware('auth')->name('petugas.antrian.destroy');
+
+
+Route::post('/petugas/antrian/{id}/serahkan-obat', function ($id) {
+    $antrian = Antrian::with('pasien')->findOrFail($id);
+    $petugasNama = Auth::user()->nama_lengkap ?? Auth::user()->name ?? 'Petugas Apotek';
+
+    $antrian->update([
+        'status'           => 'selesai',
+        'status_obat'      => 'sudah_diserahkan',
+        'petugas_obat'     => $petugasNama,
+        'waktu_serah_obat' => now(),
+    ]);
+
+    return back()->with('success', "Obat untuk pasien {$antrian->pasien->nama} ({$antrian->nomor_antrian}) telah diserahkan oleh {$petugasNama}. Status pasien selesai dan terhubung ke Dokter!");
+})->middleware('auth')->name('petugas.antrian.serahkan_obat');

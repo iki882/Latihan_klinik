@@ -7,7 +7,7 @@
         <div>
             <h1 class="text-base font-bold text-slate-800">Pemeriksaan, Diagnosis & Resep Obat</h1>
             <p class="text-xs text-slate-400">
-                No. Antrian: <span class="font-bold text-[#0ea5e9]">{{ $antrian->no_antrian ?? '-' }}</span> &bull;
+                No. Antrian: <span class="font-bold text-[#0ea5e9]">{{ ($antrian->nomor_antrian ?? $antrian->no_antrian) ?? '-' }}</span> &bull;
                 Pasien: <span class="font-semibold text-slate-700">{{ $antrian->nama_pasien ?? $antrian->pasien->nama ?? '-' }}</span>
                 ({{ strtoupper($antrian->jenis_pasien ?? 'UMUM') }})
             </p>
@@ -85,7 +85,7 @@
         <div class="pt-4 border-t border-slate-100 flex justify-end gap-2">
             <button type="submit"
                 class="bg-[#0ea5e9] hover:bg-[#0284c7] text-white text-xs font-semibold px-6 py-2.5 rounded-lg shadow-xs transition cursor-pointer">
-                Simpan Pemeriksaan &rarr; Kirim ke Apotek (Menunggu Obat)
+                Simpan Diagnosis & Kirim Resep Obat ke Petugas
             </button>
         </div>
     </form>
