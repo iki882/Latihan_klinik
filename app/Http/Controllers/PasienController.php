@@ -164,7 +164,7 @@ class PasienController extends Controller
                 $rows[] = $item;
             }
 
-            if (str_contains($origName, 'poli') || in_array('nama_poli', $headers) || in_array('kode_poli', $headers) || in_array('poli', $headers)) {
+            if (str_contains($origName, 'poli') || in_array('nama_poli', $headers)) {
                 $count = $this->prosesCsvPoli($rows);
                 $ringkasan[] = "{$file->getClientOriginalName()} ({$count} data poli)";
             } elseif (str_contains($origName, 'batch') || str_contains($origName, 'seed') || in_array('nomor_batch', $headers) || in_array('kode_batch', $headers) || in_array('tanggal_kedaluwarsa', $headers) || in_array('expired_date', $headers)) {
@@ -245,28 +245,79 @@ class PasienController extends Controller
 
     private function prosesCsvObat(array $rows): int
     {
-        if (!Schema::hasTable('obats')) return 0;
+        $table = null;
+        foreach (['obats', 'obat'] as $candidate) {
+            if (Schema::hasTable($candidate)) {
+                $table = $candidate;
+                break;
+            }
+        }
+
+        if (!$table) {
+            return 0;
+        }
+
+        $colNama = Schema::hasColumn($table, 'nama_obat')
+            ? 'nama_obat'
+            : (Schema::hasColumn($table, 'nama') ? 'nama' : null);
+
+        if (!$colNama) {
+            return 0;
+        }
+
         $count = 0;
 
         foreach ($rows as $data) {
-            $namaObat = $data['nama_obat'] ?? $data['nama'] ?? null;
-            if (empty($namaObat)) continue;
+            $namaObat = trim((string) ($data['nama_obat'] ?? $data['nama'] ?? $data['obat'] ?? ''));
+            if ($namaObat === '') {
+                continue;
+            }
 
+            $kodeObat = trim((string) ($data['kode_obat'] ?? $data['kode'] ?? ''));
             $payload = [];
-            if (Schema::hasColumn('obats', 'kode_obat') && !empty($data['kode_obat'])) {
-                $payload['kode_obat'] = $data['kode_obat'];
+
+            if ($kodeObat !== '' && Schema::hasColumn($table, 'kode_obat')) {
+                $payload['kode_obat'] = $kodeObat;
+            } elseif ($kodeObat !== '' && Schema::hasColumn($table, 'kode')) {
+                $payload['kode'] = $kodeObat;
             }
-            if (Schema::hasColumn('obats', 'satuan')) {
-                $payload['satuan'] = $data['satuan'] ?? 'Tablet';
+
+            if (Schema::hasColumn($table, 'kategori') && !empty($data['kategori'])) {
+                $payload['kategori'] = $data['kategori'];
             }
-            if (Schema::hasColumn('obats', 'harga_jual')) {
-                $payload['harga_jual'] = (int) preg_replace('/\D/', '', $data['harga_jual'] ?? $data['harga'] ?? '0');
+            if (Schema::hasColumn($table, 'satuan')) {
+                $payload['satuan'] = !empty($data['satuan']) ? $data['satuan'] : 'Tablet';
             }
-            if (Schema::hasColumn('obats', 'stok') && isset($data['stok'])) {
+            if (Schema::hasColumn($table, 'harga_beli') && isset($data['harga_beli'])) {
+                $payload['harga_beli'] = (float) preg_replace('/[^\d.]/', '', (string) $data['harga_beli']);
+            }
+            if (Schema::hasColumn($table, 'harga_jual') && isset($data['harga_jual'])) {
+                $payload['harga_jual'] = (float) preg_replace('/[^\d.]/', '', (string) $data['harga_jual']);
+            }
+            if (Schema::hasColumn($table, 'stok') && isset($data['stok'])) {
                 $payload['stok'] = (int) $data['stok'];
             }
+            if (Schema::hasColumn($table, 'stok_minimal') && isset($data['stok_minimal'])) {
+                $payload['stok_minimal'] = (int) $data['stok_minimal'];
+            }
+            if (Schema::hasColumn($table, 'updated_at')) {
+                $payload['updated_at'] = now();
+            }
 
-            Obat::updateOrCreate(['nama_obat' => $namaObat], $payload);
+            $exists = DB::table($table)->where($colNama, $namaObat)->exists();
+
+            if ($exists) {
+                if (!empty($payload)) {
+                    DB::table($table)->where($colNama, $namaObat)->update($payload);
+                }
+            } else {
+                $insertData = array_merge([$colNama => $namaObat], $payload);
+                if (Schema::hasColumn($table, 'created_at')) {
+                    $insertData['created_at'] = now();
+                }
+                DB::table($table)->insert($insertData);
+            }
+
             $count++;
         }
 
@@ -345,14 +396,7 @@ class PasienController extends Controller
         }
 
         if (!$table) {
-            Schema::create('polis', function (\Illuminate\Database\Schema\Blueprint $t) {
-                $t->id();
-                $t->string('kode_poli', 20)->nullable();
-                $t->string('nama_poli');
-                $t->string('status', 20)->default('aktif');
-                $t->timestamps();
-            });
-            $table = 'polis';
+            return 0;
         }
 
         $colNama = Schema::hasColumn($table, 'nama_poli')
@@ -371,9 +415,10 @@ class PasienController extends Controller
                 continue;
             }
 
-            $kodePoli = trim((string) ($data['kode_poli'] ?? $data['kode'] ?? strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $namaPoli), 0, 4))));
+            $kodePoli = trim((string) ($data['kode_poli'] ?? $data['kode'] ?? substr(strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $namaPoli)), 0, 4)));
 
             $payload = [];
+
             if (Schema::hasColumn($table, 'kode_poli')) {
                 $payload['kode_poli'] = $kodePoli;
             } elseif (Schema::hasColumn($table, 'kode')) {
@@ -390,6 +435,7 @@ class PasienController extends Controller
             }
 
             $exists = DB::table($table)->where($colNama, $namaPoli)->exists();
+
             if ($exists) {
                 if (!empty($payload)) {
                     DB::table($table)->where($colNama, $namaPoli)->update($payload);
