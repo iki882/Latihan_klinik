@@ -78,12 +78,12 @@
         <!-- Tombol Aksi Biru di Kanan -->
         <div class="flex items-center gap-2">
             @if($activeTab === 'obat')
-                <a href="{{ route('dokter.antrian') }}"
+                <a href="{{ route('dokter.antrian_poli') }}"
                    class="bg-[#0ea5e9] hover:bg-[#0284c7] text-white text-xs font-semibold px-5 py-2.5 rounded-lg shadow-xs transition text-center">
                     Kembali ke Antrian
                 </a>
             @else
-                <a href="{{ route('dokter.antrian', ['tab' => 'obat']) }}"
+                <a href="{{ route('dokter.antrian_poli', ['tab' => 'obat']) }}"
                    class="bg-[#0ea5e9] hover:bg-[#0284c7] text-white text-xs font-semibold px-5 py-2.5 rounded-lg shadow-xs transition text-center">
                     Cek Stok Batch Obat
                 </a>
