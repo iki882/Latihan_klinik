@@ -83,7 +83,18 @@
         </div>
 
         <div class="pt-4 border-t border-slate-100 flex justify-end gap-2">
-            <button type="submit"
+            
+        <div class="mt-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <label for="status_antrian" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                Tentukan Status Antrian Setelah Pemeriksaan (Manual)
+            </label>
+            <select name="status_antrian" id="status_antrian" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 focus:border-sky-500 focus:outline-none">
+                <option value="menunggu_obat" selected>Menunggu Obat (Kirim Resep ke Petugas Obat)</option>
+                <option value="diproses">Sedang Diproses (Masih Dalam Tindakan Poli)</option>
+                <option value="selesai">Selesai (Konsultasi Selesai Tanpa Obat)</option>
+            </select>
+        </div>
+        <button type="submit"
                 class="bg-[#0ea5e9] hover:bg-[#0284c7] text-white text-xs font-semibold px-6 py-2.5 rounded-lg shadow-xs transition cursor-pointer">
                 Simpan Diagnosis & Kirim Resep Obat ke Petugas
             </button>
