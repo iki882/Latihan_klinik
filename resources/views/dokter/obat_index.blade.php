@@ -1,6 +1,51 @@
 @extends('layout.app')
 
 @section('content')
+@php
+    use Illuminate\Support\Facades\DB;
+    use Illuminate\Support\Facades\Schema;
+    use Carbon\Carbon;
+
+    // Deteksi otomatis nama tabel batch stok obat di database
+    $batchTable = collect(['obat_batches', 'stok_batches', 'batch_obats', 'stok_obat'])
+        ->first(fn ($t) => Schema::hasTable($t));
+
+    $expCol = null;
+    $qtyCol = null;
+    $batchNoCol = null;
+    $batchesByObat = collect();
+    $allBatches = collect();
+
+    if ($batchTable) {
+        $cols = Schema::getColumnListing($batchTable);
+        $expCol = collect(['tanggal_kedaluwarsa', 'tanggal_kadaluarsa', 'expired_date', 'tgl_kedaluwarsa', 'kadaluarsa'])
+            ->first(fn ($c) => in_array($c, $cols));
+        $qtyCol = collect(['stok', 'jumlah', 'qty', 'sisa_stok'])
+            ->first(fn ($c) => in_array($c, $cols));
+        $batchNoCol = collect(['nomor_batch', 'no_batch', 'kode_batch', 'batch'])
+            ->first(fn ($c) => in_array($c, $cols));
+
+        if ($expCol && in_array('obat_id', $cols)) {
+            $rawBatches = DB::table($batchTable)
+                ->leftJoin('obats', "{$batchTable}.obat_id", '=', 'obats.id')
+                ->select(
+                    "{$batchTable}.*",
+                    'obats.kode_obat',
+                    'obats.nama_obat',
+                    'obats.satuan'
+                )
+                ->orderBy("{$batchTable}.{$expCol}", 'asc')
+                ->get();
+
+            $allBatches = $rawBatches;
+            $batchesByObat = $rawBatches->groupBy('obat_id');
+        }
+    }
+
+    $today = Carbon::today();
+    $limit30 = Carbon::today()->addDays(30);
+@endphp
+
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
     @if (session('success'))
         <div class="p-4 bg-emerald-50 border-l-4 border-emerald-500 text-emerald-800 rounded-xl text-sm font-medium flex justify-between items-center">
@@ -29,7 +74,7 @@
     <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
             <h1 class="text-xl font-bold text-gray-900">CRUD &amp; Impor CSV Data Obat Dokter</h1>
-            <p class="text-sm text-gray-500">Impor file obat.csv &amp; stok_batch.csv, atau kelola edit &amp; hapus master obat</p>
+            <p class="text-sm text-gray-500">Impor file obat.csv &amp; stok_batch.csv, pantau masa kedaluwarsa batch (FEFO), atau kelola master obat</p>
         </div>
         <a href="{{ route('dokter.antrian_poli') }}" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold rounded-xl transition w-fit">
             &larr; Kembali ke Antrian Poli
@@ -94,6 +139,23 @@
                     </button>
                 </form>
             </div>
+
+            <!-- Keterangan Status Kedaluwarsa -->
+            <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 space-y-2.5 text-xs">
+                <h3 class="font-bold text-gray-800 uppercase tracking-wider text-[11px]">Indikator Masa Kedaluwarsa</h3>
+                <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded-full font-semibold bg-red-100 text-red-700">Kedaluwarsa</span>
+                    <span class="text-gray-600">Lewat tanggal (tidak boleh diserahkan)</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-800">Hampir Kedaluwarsa</span>
+                    <span class="text-gray-600">&le; 30 hari ke depan (tetap boleh diserahkan)</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-700">Aman</span>
+                    <span class="text-gray-600">&gt; 30 hari ke depan</span>
+                </div>
+            </div>
         </div>
 
         <!-- Tabel Daftar Obat -->
@@ -112,21 +174,65 @@
                         <tr>
                             <th class="px-3 py-2 text-left text-xs font-bold text-gray-500">KODE</th>
                             <th class="px-3 py-2 text-left text-xs font-bold text-gray-500">NAMA OBAT</th>
-                            <th class="px-3 py-2 text-left text-xs font-bold text-gray-500">SATUAN</th>
                             <th class="px-3 py-2 text-left text-xs font-bold text-gray-500">HARGA (RP)</th>
                             <th class="px-3 py-2 text-left text-xs font-bold text-gray-500">STOK</th>
+                            <th class="px-3 py-2 text-left text-xs font-bold text-gray-500">STATUS KEDALUWARSA</th>
                             <th class="px-3 py-2 text-center text-xs font-bold text-gray-500">AKSI</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
                         @forelse ($obats as $o)
+                            @php
+                                $obatBatches = $batchesByObat->get($o->id, collect());
+                                $hasExpired = false;
+                                $nearExpDays = null;
+                                $nearestDate = null;
+
+                                foreach ($obatBatches as $b) {
+                                    $bQty = $qtyCol ? (int) ($b->{$qtyCol} ?? 0) : 1;
+                                    if ($bQty <= 0 || empty($b->{$expCol})) continue;
+
+                                    $expDate = Carbon::parse($b->{$expCol})->startOfDay();
+                                    if ($expDate->lt($today)) {
+                                        $hasExpired = true;
+                                    } elseif ($expDate->lte($limit30)) {
+                                        $diff = $today->diffInDays($expDate);
+                                        if ($nearExpDays === null || $diff < $nearExpDays) {
+                                            $nearExpDays = $diff;
+                                            $nearestDate = $expDate->format('d/m/Y');
+                                        }
+                                    } elseif ($nearestDate === null && $nearExpDays === null) {
+                                        $nearestDate = $expDate->format('d/m/Y');
+                                    }
+                                }
+                            @endphp
                             <tr class="hover:bg-gray-50">
                                 <td class="px-3 py-2.5 font-semibold text-sky-600 whitespace-nowrap">{{ $o->kode_obat ?? '-' }}</td>
-                                <td class="px-3 py-2.5 font-medium text-gray-900">{{ $o->nama_obat }}</td>
-                                <td class="px-3 py-2.5 text-gray-600">{{ $o->satuan ?? 'Tablet' }}</td>
+                                <td class="px-3 py-2.5">
+                                    <div class="font-medium text-gray-900">{{ $o->nama_obat }}</div>
+                                    <div class="text-[11px] text-gray-400">Satuan: {{ $o->satuan ?? 'Tablet' }}</div>
+                                </td>
                                 <td class="px-3 py-2.5 text-gray-800 whitespace-nowrap">Rp {{ number_format($o->harga_jual ?? 0, 0, ',', '.') }}</td>
                                 <td class="px-3 py-2.5 font-bold {{ ($o->stok ?? 0) <= 5 ? 'text-red-600' : 'text-gray-800' }}">
                                     {{ $o->stok ?? 0 }}
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap">
+                                    @if ($nearExpDays !== null)
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                                            &#9888; Hampir Kedaluwarsa ({{ $nearExpDays }} hari)
+                                        </span>
+                                        <div class="text-[10px] text-amber-700 mt-0.5">Exp terdekat: {{ $nearestDate }}</div>
+                                    @elseif ($hasExpired)
+                                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-red-100 text-red-700 border border-red-200">
+                                            Ada Batch Kedaluwarsa
+                                        </span>
+                                    @elseif ($nearestDate)
+                                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                            Aman (Exp: {{ $nearestDate }})
+                                        </span>
+                                    @else
+                                        <span class="text-xs text-gray-400">-</span>
+                                    @endif
                                 </td>
                                 <td class="px-3 py-2.5 text-center whitespace-nowrap space-x-2">
                                     <button type="button"
@@ -155,6 +261,76 @@
             </div>
         </div>
     </div>
+
+    <!-- TABEL DETAIL BATCH STOK & PENANDA HAMPIR KEDALUWARSA (FEFO) -->
+    @if ($batchTable && $allBatches->isNotEmpty())
+        <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+                <div>
+                    <h2 class="text-base font-bold text-gray-900">Daftar Stok Batch Obat &amp; Status Masa Kedaluwarsa (FEFO)</h2>
+                    <p class="text-xs text-gray-500">Batch dengan tanggal kedaluwarsa &le; 30 hari ke depan ditandai otomatis sebagai <strong>Hampir Kedaluwarsa</strong> dan tetap dapat diserahkan.</p>
+                </div>
+                <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 w-fit">
+                    Total {{ $allBatches->count() }} Batch Tercatat
+                </span>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200 text-sm">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-3 py-2 text-left text-xs font-bold text-gray-500">NO. BATCH</th>
+                            <th class="px-3 py-2 text-left text-xs font-bold text-gray-500">NAMA OBAT</th>
+                            <th class="px-3 py-2 text-left text-xs font-bold text-gray-500">SISA STOK</th>
+                            <th class="px-3 py-2 text-left text-xs font-bold text-gray-500">TANGGAL KEDALUWARSA</th>
+                            <th class="px-3 py-2 text-left text-xs font-bold text-gray-500">STATUS KEDALUWARSA</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        @foreach ($allBatches as $b)
+                            @php
+                                $bExp = Carbon::parse($b->{$expCol})->startOfDay();
+                                $bQty = $qtyCol ? (int) ($b->{$qtyCol} ?? 0) : 0;
+                                $isExpired = $bExp->lt($today);
+                                $isNearExp = !$isExpired && $bExp->lte($limit30);
+                                $sisaHari = $today->diffInDays($bExp, false);
+                            @endphp
+                            <tr class="{{ $isNearExp ? 'bg-amber-50/40' : ($isExpired ? 'bg-red-50/30' : 'hover:bg-gray-50') }}">
+                                <td class="px-3 py-2.5 font-mono text-xs font-semibold text-gray-700 whitespace-nowrap">
+                                    {{ $batchNoCol ? ($b->{$batchNoCol} ?? '-') : ('BATCH-' . $b->id) }}
+                                </td>
+                                <td class="px-3 py-2.5 font-medium text-gray-900">
+                                    {{ $b->nama_obat ?? '-' }}
+                                    <span class="text-xs text-gray-400">({{ $b->kode_obat ?? '-' }})</span>
+                                </td>
+                                <td class="px-3 py-2.5 font-bold text-gray-800 whitespace-nowrap">
+                                    {{ $bQty }} {{ $b->satuan ?? '' }}
+                                </td>
+                                <td class="px-3 py-2.5 text-gray-700 whitespace-nowrap">
+                                    {{ $bExp->format('d/m/Y') }}
+                                </td>
+                                <td class="px-3 py-2.5 whitespace-nowrap">
+                                    @if ($isExpired)
+                                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-700 border border-red-200">
+                                            Kedaluwarsa (Ditolak FEFO)
+                                        </span>
+                                    @elseif ($isNearExp)
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300">
+                                            &#9888; Hampir Kedaluwarsa ({{ $sisaHari }} hari lagi)
+                                        </span>
+                                    @else
+                                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">
+                                            Aman ({{ $sisaHari }} hari lagi)
+                                        </span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    @endif
 </div>
 
 <!-- Modal Edit Obat -->
