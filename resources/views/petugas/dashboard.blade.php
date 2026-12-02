@@ -50,7 +50,7 @@
                 <h2 class="text-sm font-bold text-slate-800">Impor Data Pasien dari CSV</h2>
                 <p class="text-[11px] text-slate-400">Otomatis menggabungkan NIK ganda, menyeragamkan format tanggal lahir (DD/MM/YYYY, YYYY-MM-DD, DD-MM-YYYY), dan merapikan nama.</p>
             </div>
-            <span class="text-[11px] bg-sky-50 text-[#0ea5e9] font-semibold px-3 py-1 rounded-lg">Format: .csv</span>
+            <span class="text-[11px] bg-sky-50 text-[#0ea5e9] font-semibold px-3 py-1 rounded-lg" style="white-space:nowrap">Format: .csv</span>
         </div>
         <form action="{{ route('petugas.pasien.importCsv') }}" method="POST" enctype="multipart/form-data" class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
             @csrf
@@ -128,11 +128,11 @@
             <table class="w-full text-left border-collapse text-sm">
                 <thead>
                     <tr class="bg-slate-50 text-slate-500 text-[11px] uppercase">
-                        <th class="py-3 px-4 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Hasil &amp; Obat Dokter</th>
                         <th class="py-3 px-4">No. Antrian</th>
                         <th class="py-3 px-4">Pasien</th>
                         <th class="py-3 px-4">Poli</th>
                         <th class="py-3 px-4">Keluhan</th>
+                        <th class="py-3 px-4 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">Hasil &amp; Obat Dokter</th>
                         <th class="py-3 px-4">Status</th>
                     </tr>
                 </thead>
@@ -163,7 +163,7 @@
             'status_obat'   => $obatSelesai ? 'sudah_diserahkan' : 'siap_diserahkan',
             'petugas_obat'  => $item->petugas_obat ?? '-',
             'resep'         => $resepList,
-            'serah_url'     => route('petugas.antrian.serahkan_obat', $item->id),
+            'serah_url'     => route('petugas.antrian.serahkan_obat', ($item->id ?? $antrian->id ?? $rx->id ?? 0)),
         ], JSON_UNESCAPED_UNICODE));
     @endphp
 
@@ -209,7 +209,7 @@
                     @empty
                         <tr>
                             <td colspan="6" class="py-8 text-center text-xs text-slate-400">
-                                Belum ada pasien di antrian hari ini. Impor <strong>pasien.csv</strong>, klik <strong>+ Daftarkan Pasien Baru</strong>, atau pilih pasien di atas.
+                                Belum ada pasien di antrian hari ini. Impor <strong>pasien.csv</strong>, klik <strong style="white-space:nowrap">+ Daftarkan Pasien Baru</strong>, atau pilih pasien di atas.
                             </td>
                         </tr>
                     @endforelse
@@ -235,232 +235,145 @@
         ->get();
 @endphp
 
-<div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-6 mt-6">
-    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-        <div>
-            <h2 class="text-base font-bold text-slate-800">Penerimaan Resep &amp; Penyerahan Obat dari Dokter</h2>
-            <p class="text-xs text-slate-500">Daftar diagnosis dokter dan obat terpotong stok FEFO yang siap diserahkan petugas kepada pasien.</p>
-        </div>
-        <span class="bg-sky-50 text-sky-700 border border-sky-200 text-xs font-semibold px-3 py-1 rounded-full">
-            {{ $daftarResepDokter->count() }} Resep Terhubung
-        </span>
-    </div>
 
-    @if($daftarResepDokter->isEmpty())
-        <div class="text-center py-6 text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
-            Belum ada hasil diagnosis &amp; resep obat yang dikirimkan oleh dokter hari ini.
+    <!-- CARD PENERIMAAN RESEP & PENYERAHAN OBAT DARI DOKTER -->
+    @php
+        $__resepHariIni = \Illuminate\Support\Facades\DB::table('antrian')
+            ->leftJoin('pasiens', 'antrian.pasien_id', '=', 'pasiens.id')
+            ->whereDate('antrian.created_at', now()->toDateString())
+            ->where(function ($q) {
+                $q->whereNotNull('antrian.diagnosis')
+                  ->orWhereNotNull('antrian.resep_data')
+                  ->orWhereIn('antrian.status', ['diproses', 'diperiksa', 'menunggu_obat', 'Menunggu Obat', 'selesai', 'Selesai']);
+            })
+            ->select(
+                'antrian.*',
+                \Illuminate\Support\Facades\DB::raw('COALESCE(pasiens.nama, "-") as nama_pasien'),
+                \Illuminate\Support\Facades\DB::raw('COALESCE(pasiens.no_rm, "-") as no_rm')
+            )
+            ->orderBy('antrian.updated_at', 'desc')
+            ->get();
+    @endphp
+
+    <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 mt-6 w-full">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
+            <div>
+                <h2 class="text-base font-bold text-slate-800">Penerimaan Resep &amp; Penyerahan Obat dari Dokter</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Daftar diagnosis dokter dan rincian obat terpotong stok batch FEFO yang siap diserahkan petugas kepada pasien.</p>
+            </div>
+            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 whitespace-nowrap self-start sm:self-auto">
+                {{ $__resepHariIni->count() }} Resep Terhubung
+            </span>
         </div>
-    @else
-        <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse text-xs">
-                <thead>
-                    <tr class="border-b border-slate-200 text-slate-400 uppercase font-semibold">
-                        <th class="py-3 px-3">No. Antrian</th>
-                        <th class="py-3 px-3">Pasien &amp; Poli</th>
-                        <th class="py-3 px-3">Dokter &amp; Diagnosis</th>
-                        <th class="py-3 px-3">Obat &amp; Batch FEFO</th>
-                        <th class="py-3 px-3">Status Obat</th>
-                        <th class="py-3 px-3 text-right">Aksi Petugas</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100">
-                    @foreach($daftarResepDokter as $rx)
-                        @php
-                            $itemsRx = json_decode($rx->resep_data ?? '[]', true);
-                            if (!is_array($itemsRx)) $itemsRx = [];
-                            $isDelivered = ($rx->status_obat ?? '') === 'sudah_diserahkan' || strtolower($rx->status ?? '') === 'selesai';
-                            $payloadRx = base64_encode(json_encode([
-                                'id'            => $rx->id,
-                                'nomor_antrian' => $rx->nomor_antrian ?? '-',
-                                'nama_pasien'   => $rx->pasien->nama ?? '-',
-                                'no_rm'         => $rx->pasien->no_rm ?? '-',
-                                'poli'          => $rx->poli ?? '-',
-                                'keluhan'       => $rx->keluhan ?? '-',
-                                'diagnosis'     => $rx->diagnosis ?? '-',
-                                'dokter'        => $rx->dokter_pemeriksa ?? 'Dokter Poli',
-                                'status'        => $rx->status ?? 'diproses',
-                                'status_obat'   => $isDelivered ? 'sudah_diserahkan' : 'siap_diserahkan',
-                                'petugas_obat'  => $rx->petugas_obat ?? '-',
-                                'resep'         => $itemsRx,
-                                'serah_url'     => route('petugas.antrian.serahkan_obat', $rx->id),
-                            ], JSON_UNESCAPED_UNICODE));
-                        @endphp
-                        <tr class="hover:bg-slate-50/80">
-                            <td class="py-3 px-3 font-bold text-sky-600">{{ $rx->nomor_antrian }}</td>
-                            <td class="py-3 px-3">
-                                <div class="font-semibold text-slate-800">{{ $rx->pasien->nama ?? '-' }}</div>
-                                <div class="text-[11px] text-slate-400">{{ $rx->pasien->no_rm ?? '-' }} • {{ $rx->poli }}</div>
-                            </td>
-                            <td class="py-3 px-3">
-                                <div class="text-[11px] font-semibold text-slate-500">{{ $rx->dokter_pemeriksa ?? 'Dokter' }}</div>
-                                <div class="font-medium text-slate-800">{{ $rx->diagnosis ?? '-' }}</div>
-                            </td>
-                            <td class="py-3 px-3">
-                                @forelse($itemsRx as $ob)
-                                    <div class="mb-1">
-                                        <span class="font-semibold text-slate-800">{{ $ob['nama_obat'] ?? '-' }}</span>
-                                        <span class="text-sky-700 font-mono font-bold">({{ $ob['jumlah'] ?? 1 }} {{ $ob['satuan'] ?? '' }})</span>
-                                        <span class="text-slate-500">• {{ $ob['aturan'] ?? '-' }}</span>
-                                        <div class="text-[10px] font-mono text-emerald-700">Batch FEFO: {{ $ob['batch_fefo'] ?? '-' }}</div>
-                                    </div>
-                                @empty
-                                    <span class="text-slate-400">Tanpa resep obat</span>
-                                @endforelse
-                            </td>
-                            <td class="py-3 px-3">
-                                @if($isDelivered)
-                                    <span class="inline-flex items-center bg-emerald-100 text-emerald-700 text-[11px] font-semibold px-2.5 py-1 rounded-full">
-                                        Obat Diterima Pasien
+
+        @if($__resepHariIni->isEmpty())
+            <div class="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 py-8 px-4 text-center text-xs text-slate-400">
+                Belum ada hasil diagnosis &amp; resep obat yang dikirimkan oleh dokter hari ini.
+            </div>
+        @else
+            <div class="space-y-4">
+                @foreach($__resepHariIni as $rx)
+                    @php
+                        $rawResep = $rx->resep_data ?? ($rx->resep ?? null);
+                        $items = is_string($rawResep) ? json_decode($rawResep, true) : (is_array($rawResep) ? $rawResep : []);
+                        if (!is_array($items)) $items = [];
+                        $totalBiaya = 0;
+                        foreach ($items as $it) {
+                            $qty = (float) ($it['jumlah'] ?? $it['qty'] ?? 1);
+                            $harga = (float) ($it['harga'] ?? $it['harga_satuan'] ?? 0);
+                            $sub = isset($it['subtotal']) ? (float) $it['subtotal'] : ($qty * $harga);
+                            $totalBiaya += $sub;
+                        }
+                        $statusNorm = strtolower(trim((string) ($rx->status ?? '')));
+                        $statusObatNorm = strtolower(trim((string) ($rx->status_obat ?? '')));
+                        $isSelesai = in_array($statusNorm, ['selesai']) || in_array($statusObatNorm, ['obat diterima pasien', 'selesai']);
+                    @endphp
+
+                    <div class="rounded-xl border {{ $isSelesai ? 'border-emerald-200/80 bg-emerald-50/20' : 'border-slate-200 bg-slate-50/40' }} p-4">
+                        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-3 border-b border-slate-200/70">
+                            <div class="flex flex-wrap items-center gap-2.5">
+                                <span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-sky-100 text-sky-700">
+                                    {{ $rx->nomor_antrian }}
+                                </span>
+                                <span class="font-bold text-sm text-slate-800">{{ $rx->nama_pasien }}</span>
+                                <span class="text-xs text-slate-500">• RM: {{ $rx->no_rm }} • {{ $rx->poli }}</span>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-2.5">
+                                @if($isSelesai)
+                                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+                                        Selesai • Obat Diterima Pasien
                                     </span>
                                 @else
-                                    <span class="inline-flex items-center bg-amber-100 text-amber-700 text-[11px] font-semibold px-2.5 py-1 rounded-full">
-                                        Siap Diserahkan
+                                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+                                        Menunggu Penyerahan Obat
                                     </span>
+                                    <form action="{{ route('petugas.antrian.serahkan_obat', $rx->id) }}" method="POST" class="inline">
+                                        @csrf
+                                        <button type="submit" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition whitespace-nowrap">
+                                            ✓ Serahkan Obat (Selesai)
+                                        </button>
+                                    </form>
                                 @endif
-                            </td>
-                            <td class="py-3 px-3 text-right whitespace-nowrap">
-                                <button type="button"
-                                    data-hasil="{{ $payloadRx }}"
-                                    onclick="bukaModalHasilDiagnosis(this)"
-                                    class="inline-flex items-center gap-1 {{ $isDelivered ? 'bg-slate-700 hover:bg-slate-800' : 'bg-sky-600 hover:bg-sky-700' }} text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-xs cursor-pointer">
-                                    {{ $isDelivered ? 'Detail Penyerahan' : 'Lihat & Serahkan Obat' }}
-                                </button>
-                            </td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </div>
-    @endif
-</div>
-<!-- END_PANEL_OBAT_DOKTER -->
+                            </div>
+                        </div>
 
-<!-- MODAL HASIL DARI DIAGNOSIS & RESEP DOKTER -->
-<div id="modalHasilDiagnosisResep" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-2xl w-full overflow-hidden">
-        <div class="bg-sky-600 px-6 py-4 flex items-center justify-between text-white">
-            <div>
-                <h3 class="text-sm font-bold uppercase tracking-wide">Hasil Diagnosis &amp; Penerimaan Obat Pasien</h3>
-                <p id="hdrSubInfo" class="text-xs text-sky-100 mt-0.5">-</p>
+                        <div class="mt-3 text-xs text-slate-700">
+                            <span class="font-semibold text-slate-500 uppercase tracking-wider text-[11px]">Diagnosis Dokter:</span>
+                            <span class="ml-1 font-medium text-slate-800">{{ $rx->diagnosis ?: '-' }}</span>
+                        </div>
+
+                        <div class="mt-3 bg-white rounded-lg border border-slate-200/80 overflow-x-auto">
+                            <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                Rincian Obat dari Dokter (Stok Batch FEFO Otomatis Terpotong)
+                            </div>
+                            @if(count($items) > 0)
+                                <table class="w-full text-xs text-left">
+                                    <thead>
+                                        <tr class="border-b border-slate-100 text-[11px] font-semibold uppercase text-slate-400">
+                                            <th class="py-2 px-3.5">Nama Obat</th>
+                                            <th class="py-2 px-3.5">Jumlah</th>
+                                            <th class="py-2 px-3.5">Aturan Pakai</th>
+                                            <th class="py-2 px-3.5">Batch FEFO</th>
+                                            <th class="py-2 px-3.5 text-right">Subtotal</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        @foreach($items as $it)
+                                            @php
+                                                $qty = (float) ($it['jumlah'] ?? $it['qty'] ?? 1);
+                                                $harga = (float) ($it['harga'] ?? $it['harga_satuan'] ?? 0);
+                                                $sub = isset($it['subtotal']) ? (float) $it['subtotal'] : ($qty * $harga);
+                                            @endphp
+                                            <tr>
+                                                <td class="py-2 px-3.5 font-semibold text-slate-800">{{ $it['nama_obat'] ?? $it['nama'] ?? '-' }}</td>
+                                                <td class="py-2 px-3.5 text-slate-700">{{ $qty }} {{ $it['satuan'] ?? '' }}</td>
+                                                <td class="py-2 px-3.5 text-slate-600">{{ $it['aturan_pakai'] ?? $it['dosis'] ?? '-' }}</td>
+                                                <td class="py-2 px-3.5 text-slate-500">{{ $it['batch_fefo'] ?? $it['kode_batch'] ?? $it['batch'] ?? 'FEFO Terpotong' }}</td>
+                                                <td class="py-2 px-3.5 text-right font-medium text-slate-800">Rp {{ number_format($sub, 0, ',', '.') }}</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                    <tfoot>
+                                        <tr class="bg-slate-50/80 border-t border-slate-200/70">
+                                            <td colspan="4" class="py-2 px-3.5 text-right font-bold text-slate-600">Total Biaya Obat:</td>
+                                            <td class="py-2 px-3.5 text-right font-bold text-sky-700">Rp {{ number_format($totalBiaya, 0, ',', '.') }}</td>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            @else
+                                <div class="px-3.5 py-3 text-xs text-slate-600">
+                                    {{ is_string($rawResep) && trim($rawResep) !== '' ? $rawResep : 'Tidak ada resep obat tambahan.' }}
+                                </div>
+                            @endif
+                        </div>
+                    </div>
+                @endforeach
             </div>
-            <button type="button" onclick="tutupModalHasilDiagnosis()" class="text-white/80 hover:text-white text-xl font-bold cursor-pointer">&times;</button>
-        </div>
-
-        <div class="p-6 space-y-4 max-h-[75vh] overflow-y-auto text-sm">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 border border-slate-200/80 rounded-xl p-4">
-                <div>
-                    <div class="text-[11px] font-bold uppercase text-slate-400">Keluhan Pasien</div>
-                    <div id="hdrKeluhan" class="text-slate-700 font-medium mt-0.5">-</div>
-                </div>
-                <div>
-                    <div class="text-[11px] font-bold uppercase text-slate-400">Diagnosis Dokter</div>
-                    <div id="hdrDiagnosis" class="text-slate-900 font-bold mt-0.5">-</div>
-                </div>
-            </div>
-
-            <div>
-                <div class="text-xs font-bold uppercase text-slate-500 mb-2">Rincian Obat dari Dokter (Stok Batch FEFO Otomatis Terpotong)</div>
-                <div class="border border-slate-200 rounded-xl overflow-hidden">
-                    <table class="w-full text-left border-collapse text-xs">
-                        <thead>
-                            <tr class="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
-                                <th class="py-2.5 px-3">Nama Obat</th>
-                                <th class="py-2.5 px-3">Jumlah</th>
-                                <th class="py-2.5 px-3">Aturan Pakai</th>
-                                <th class="py-2.5 px-3">Batch FEFO</th>
-                                <th class="py-2.5 px-3 text-right">Subtotal</th>
-                            </tr>
-                        </thead>
-                        <tbody id="hdrResepBody" class="divide-y divide-slate-100 text-slate-700">
-                        </tbody>
-                        <tfoot>
-                            <tr class="bg-slate-50 font-bold text-slate-800 border-t border-slate-200">
-                                <td colspan="4" class="py-2.5 px-3 text-right">Total Biaya Obat:</td>
-                                <td id="hdrTotalBiaya" class="py-2.5 px-3 text-right font-mono text-sky-700">Rp 0</td>
-                            </tr>
-                        </tfoot>
-                    </table>
-                </div>
-            </div>
-
-            <div id="hdrStatusBanner" class="hidden rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs text-emerald-800 font-medium">
-            </div>
-        </div>
-
-        <div class="bg-slate-50 border-t border-slate-200 px-6 py-3.5 flex flex-wrap items-center justify-between gap-2">
-            <button type="button" onclick="tutupModalHasilDiagnosis()"
-                class="bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold px-4 py-2 rounded-lg cursor-pointer">
-                Tutup
-            </button>
-
-            <form id="hdrSelesaiForm" method="POST" class="inline">
-                @csrf
-                <button type="submit" id="hdrBtnSerahkan"
-                    class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-xs cursor-pointer">
-                    Konfirmasi Obat Diterima Pasien &amp; Selesai
-                </button>
-            </form>
-        </div>
+        @endif
     </div>
-</div>
-
-<script>
-function bukaModalHasilDiagnosis(btn) {
-    const raw = btn.getAttribute('data-hasil');
-    const jsonStr = new TextDecoder().decode(Uint8Array.from(atob(raw), c => c.charCodeAt(0)));
-    const data = JSON.parse(jsonStr);
-
-    document.getElementById('hdrSubInfo').textContent =
-        data.nomor_antrian + ' • ' + data.nama_pasien + ' (' + data.no_rm + ') • ' + data.poli + ' • Pemeriksa: ' + data.dokter;
-    document.getElementById('hdrKeluhan').textContent = data.keluhan || '-';
-    document.getElementById('hdrDiagnosis').textContent = data.diagnosis || 'Belum ada catatan diagnosis dokter';
-    document.getElementById('hdrSelesaiForm').action = data.serah_url;
-
-    const banner = document.getElementById('hdrStatusBanner');
-    const btnSerah = document.getElementById('hdrBtnSerahkan');
-    if (data.status_obat === 'sudah_diserahkan') {
-        banner.classList.remove('hidden');
-        banner.textContent = 'Obat sudah diserahkan kepada pasien oleh ' + (data.petugas_obat || 'Petugas') + ' dan status telah tersinkron ke Dokter.';
-        btnSerah.textContent = 'Sudah Diserahkan (Tandai Ulang Selesai)';
-    } else {
-        banner.classList.add('hidden');
-        btnSerah.textContent = 'Konfirmasi Obat Diterima Pasien & Selesai';
-    }
-
-    const tbody = document.getElementById('hdrResepBody');
-    tbody.innerHTML = '';
-    let total = 0;
-
-    if (!data.resep || data.resep.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="py-4 px-3 text-center text-slate-400">Tidak ada resep obat yang dikirimkan dokter.</td></tr>';
-    } else {
-        data.resep.forEach(item => {
-            const sub = Number(item.subtotal || 0);
-            total += sub;
-            const tr = document.createElement('tr');
-            tr.innerHTML =
-                '<td class="py-2.5 px-3 font-semibold text-slate-800">' + (item.nama_obat || '-') + '</td>' +
-                '<td class="py-2.5 px-3 font-mono font-bold text-sky-700">' + (item.jumlah || 1) + ' ' + (item.satuan || '') + '</td>' +
-                '<td class="py-2.5 px-3">' + (item.aturan || '-') + '</td>' +
-                '<td class="py-2.5 px-3 text-[11px] font-mono text-emerald-700">' + (item.batch_fefo || '-') + '</td>' +
-                '<td class="py-2.5 px-3 text-right font-mono">Rp ' + sub.toLocaleString('id-ID') + '</td>';
-            tbody.appendChild(tr);
-        });
-    }
-
-    document.getElementById('hdrTotalBiaya').textContent = 'Rp ' + total.toLocaleString('id-ID');
-
-    const modal = document.getElementById('modalHasilDiagnosisResep');
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
-}
-
-function tutupModalHasilDiagnosis() {
-    const modal = document.getElementById('modalHasilDiagnosisResep');
-    modal.classList.add('hidden');
-    modal.classList.remove('flex');
-}
-</script>
 @endsection
 
 @section('content')
@@ -513,7 +426,7 @@ function tutupModalHasilDiagnosis() {
                 <h2 class="text-sm font-bold text-slate-800">Impor Data Pasien dari CSV</h2>
                 <p class="text-[11px] text-slate-400">Otomatis menggabungkan NIK ganda, menyeragamkan format tanggal lahir (DD/MM/YYYY, YYYY-MM-DD, DD-MM-YYYY), dan merapikan nama.</p>
             </div>
-            <span class="text-[11px] bg-sky-50 text-[#0ea5e9] font-semibold px-3 py-1 rounded-lg">Format: .csv</span>
+            <span class="text-[11px] bg-sky-50 text-[#0ea5e9] font-semibold px-3 py-1 rounded-lg" style="white-space:nowrap">Format: .csv</span>
         </div>
         <form action="{{ route('petugas.pasien.importCsv') }}" method="POST" enctype="multipart/form-data" class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
             @csrf
@@ -614,7 +527,7 @@ function tutupModalHasilDiagnosis() {
                     @empty
                         <tr>
                             <td colspan="5" class="py-8 text-center text-xs text-slate-400">
-                                Belum ada pasien di antrian hari ini. Impor <strong>pasien.csv</strong>, klik <strong>+ Daftarkan Pasien Baru</strong>, atau pilih pasien di atas.
+                                Belum ada pasien di antrian hari ini. Impor <strong>pasien.csv</strong>, klik <strong style="white-space:nowrap">+ Daftarkan Pasien Baru</strong>, atau pilih pasien di atas.
                             </td>
                         </tr>
                     @endforelse
